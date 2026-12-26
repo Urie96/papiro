@@ -27,7 +27,7 @@ export function Detail({ id }) {
   const inbox = d.tags.filter((t) => inboxIds().includes(t));
   const words = s.route.q.replace(/"/g, ' ').split(/\s+/).filter((w) => w.length > 1).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const text = () => words.length ? d.content.split(new RegExp(`(${words.join('|')})`, 'gi')).map((p, i) => (i % 2 ? html`<mark>${p}</mark>` : p)) : d.content;
-  const ai = async () => { setBusy(true); const nd = await attempt(api(`/documents/${id}/ai`, { method: 'POST' }), t('Classified with AI')); nd && setD(nd); setBusy(false); refresh(); };
+  const ai = async () => { if (!s.llm) { toast(t('No LLM is configured (PAPIRO_LLM_API_KEY)'), 'warn'); return; } setBusy(true); const nd = await attempt(api(`/documents/${id}/ai`, { method: 'POST' }), t('Classified with AI')); nd && setD(nd); setBusy(false); refresh(); };
   const addNote = async () => { if (note.trim() && await attempt(api(`/documents/${id}/notes`, { json: { text: note } }))) { setNote(''); load(); } };
   const del = async () => {
     if (trashed && !await ask({ title: t('Delete permanently?'), text: t('“{title}” and its files will be removed from the server. This can’t be undone.', { title: d.title }), ok: t('Delete forever'), danger: true })) return;
@@ -84,7 +84,7 @@ export function Detail({ id }) {
       </div>
       ${!ro && !trashed && html`<div class="row wrap auto-note">${sg.auto.length > 0 && html`<small class="faint grow">${t('Assigned by similarity only: {list}.', { list: sg.auto.map((x) => t('{label} “{name}”', { label: x.label.toLowerCase(), name: x.name })).join(', ') })}</small>`}
         ${!sg.pend.length && html`<button class="btn ghost sm" onClick=${() => suggest('refresh')}><${Icon} n="spark" />${t('Find suggestions')}</button>`}</div>`}
-      ${(d.summary || (s.llm && !ro)) && html`<div class="section"><h5>${t('Summary')} ${s.llm && !ro && html`<button class="btn ghost sm" disabled=${busy} onClick=${ai}>${busy ? html`<span class="spinner" />` : html`<${Icon} n="spark" />`}${d.summary ? t('Regenerate') : t('Classify with AI')}</button>`}</h5>
+      ${(d.summary || !ro) && html`<div class="section"><h5>${t('Summary')} ${!ro && html`<button class="btn ghost sm" disabled=${busy} onClick=${ai}>${busy ? html`<span class="spinner" />` : html`<${Icon} n="spark" />`}${d.summary ? t('Regenerate') : t('Classify with AI')}</button>`}</h5>
         ${d.summary && html`<div class="summary">${d.summary}</div>`}</div>`}
       ${Object.keys(d.custom).length > 0 && html`<div class="section"><h5>${t('Fields')}</h5><div class="facts">${Object.entries(d.custom).map(([k, v]) => html`<div>${k}: <b>${String(v)}</b></div>`)}</div></div>`}
       <div class="section"><h5>${t('Notes')}</h5>
