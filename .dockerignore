@@ -1,8 +1,0 @@
-target
-data
-.git
-bench
-docs
-consume
-node_modules
-web/dist

@@ -7,13 +7,12 @@
 <p align="center">
   <b>The Paperless alternative that's 182× lighter.</b><br>
   Self-hosted document archive with OCR and instant full-text search.<br>
-  One binary. One container. One SQLite database.
+  One binary. One SQLite database.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-7fd4a8"></a>
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-f2b660">
-  <a href="https://github.com/elpablazo/papiro/pkgs/container/papiro"><img alt="Docker image" src="https://img.shields.io/badge/ghcr.io-elpablazo%2Fpapiro-7aa7e8"></a>
   <img alt="amd64 and arm64" src="https://img.shields.io/badge/arch-amd64%20%7C%20arm64-b5ad9f">
   <img alt="English and Spanish" src="https://img.shields.io/badge/UI-English%20%7C%20Espa%C3%B1ol-8839ef">
 </p>
@@ -69,23 +68,13 @@ The interface speaks **English, Spanish and Simplified Chinese** and picks yours
 ## Quick start
 
 ```bash
-docker run -d --name papiro -p 8000:8000 \
-  -v papiro-data:/data -v papiro-consume:/consume \
-  -e PAPIRO_ADMIN_USER=admin -e PAPIRO_ADMIN_PASSWORD=change-me-please \
-  ghcr.io/elpablazo/papiro:latest
-```
-
-Open <http://localhost:8000>.
-
-Or with Compose:
-
-```bash
 git clone https://github.com/elpablazo/papiro && cd papiro
-cp .env.example .env        # set the admin password
-docker compose up -d
+npm ci && npm run build
+cargo build --release
+PAPIRO_ADMIN_USER=admin PAPIRO_ADMIN_PASSWORD=change-me-please ./target/release/papiro
 ```
 
-Without `PAPIRO_ADMIN_USER`/`PAPIRO_ADMIN_PASSWORD`, the first visit shows a setup screen. Images are published for **amd64 and arm64**.
+Open <http://localhost:8000>. Without `PAPIRO_ADMIN_USER`/`PAPIRO_ADMIN_PASSWORD`, the first visit shows a setup screen. See [Development](#development) for the system packages Papiro needs (`tesseract`, poppler-utils and `qpdf`).
 
 ## Coming from Paperless-ngx
 
@@ -93,8 +82,8 @@ Without `PAPIRO_ADMIN_USER`/`PAPIRO_ADMIN_PASSWORD`, the first visit shows a set
 # 1. In Paperless (read-only: it just exports)
 docker compose exec webserver document_exporter ../export
 
-# 2. In Papiro, with that folder mounted at /import
-docker compose run --rm -v /path/to/export:/import:ro papiro import /import
+# 2. In Papiro
+papiro import /path/to/export
 ```
 
 Brings over documents (original, archived PDF and already-extracted text, so **no OCR is redone**), dates, ASNs, tags with colours, hierarchy and inbox flag, correspondents, document types with their matching rules, notes and custom fields. Storage paths become folders. Every original is checked against the manifest's SHA-256. It's idempotent: run it twice, get the same archive. At the end it lists what had no equivalent (users, permissions, saved views, workflows, mail rules).
@@ -151,11 +140,11 @@ Papiro is faster partly **because it does less**: no PDF/A, no page cleaning or 
 - **Versioned schema.** Migrations run in a transaction after backing up the database. An old binary refuses to open a newer database instead of corrupting it.
 
 ```bash
-docker compose exec papiro papiro backup /backup     # back up now
-docker compose exec papiro papiro verify             # check every document
-docker compose exec papiro papiro export /backup/plain   # plain files + manifest.json
-docker compose run --rm -v /path/to/backup:/backup:ro papiro restore /backup              # into an empty data volume
-docker compose run --rm -v /path/to/backup:/backup:ro papiro restore /backup 2026-11-10   # that day's database
+papiro backup /backup                        # back up now
+papiro verify                                # check every document
+papiro export /backup/plain                  # plain files + manifest.json
+papiro restore /backup                       # into an empty data directory
+papiro restore /backup 2026-11-10            # that day's database
 ```
 
 ## Where Paperless-ngx is still better
@@ -293,7 +282,7 @@ cargo run                        # serve the UI on :8000
 npm run dev                      # Vite dev server on :5173 (proxies /api to :8000)
 ```
 
-Needs `tesseract`, poppler-utils (`pdftotext`, `pdftoppm`, `pdfinfo`, `pdfimages`) and `qpdf` on the `PATH`; the Docker image has them. Benchmarks and their scripts are in [`bench/`](bench/). See [CONTRIBUTING.md](CONTRIBUTING.md).
+Needs `tesseract`, poppler-utils (`pdftotext`, `pdftoppm`, `pdfinfo`, `pdfimages`) and `qpdf` on the `PATH`. Benchmarks and their scripts are in [`bench/`](bench/). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 
