@@ -30,11 +30,13 @@ function DocRow({ d, i }) {
       onPointerDown=${down} onPointerUp=${up} onPointerCancel=${up} onPointerLeave=${up} onContextMenu=${(e) => touch && e.preventDefault()}>
     ${d.has_thumb ? html`<img class="thumb" loading="lazy" draggable=${false} src=${`/api/documents/${d.id}/thumb?v=2`} alt="" />` : html`<div class="thumb">${d.original_name.split('.').pop()}</div>`}
     <span class="check"><${Icon} n="check" /></span>
-    <div class="body"><div class="title">${d.is_private && html`<${Icon} n="lock" />`}${d.title}${suggestions(d).pend.length > 0 && html`<span class="hint-dot" title=${t('Has suggestions')}><${Icon} n="spark" /></span>`}</div>
-      ${d.snippet ? html`<div class="snip"><${Snippet} text=${d.snippet} /></div>`
-        : html`<div class="sub">${folder && html`<${Icon} n="folder" />`}${[folder?.name, corr?.name, type?.name, d.pages > 1 && tn(d.pages, '{n} page', '{n} pages')].filter(Boolean).join(' · ') || d.original_name}</div>`}
+    <div class="body"><div class="title">${d.is_private && html`<${Icon} n="lock" />`}${s.layout === 'cards' && corr && html`<span class="corr" style=${`--c:${corr.color}`}>${corr.name}: </span>`}${d.title}${suggestions(d).pend.length > 0 && html`<span class="hint-dot" title=${t('Has suggestions')}><${Icon} n="spark" /></span>`}</div>
+      ${s.layout === 'cards'
+        ? (type && html`<div class="sub card-type"><${Icon} n="type" />${type.name}</div>`)
+        : (d.snippet ? html`<div class="snip"><${Snippet} text=${d.snippet} /></div>` : html`<div class="sub">${folder && html`<${Icon} n="folder" />`}${[folder?.name, corr?.name, type?.name, d.pages > 1 && tn(d.pages, '{n} page', '{n} pages')].filter(Boolean).join(' · ') || d.original_name}</div>`)}
       ${d.tags.length > 0 && html`<div class="tags">${d.tags.map((x) => labelOf('tag', x)).filter(Boolean).sort((a, b) => b.is_person - a.is_person).map((l) => l.is_person ? html`<${Avatar} l=${l} key=${l.id} size=${20} />` : html`<${Tag} l=${l} key=${l.id} />`)}</div>`}
-    </div><div class="date">${fmtDate(d.created)}</div></div>`;
+      ${s.layout === 'cards' && html`<div class="date"><${Icon} n="cal" />${fmtDate(d.created)}</div>`}
+    </div>${s.layout !== 'cards' && html`<div class="date">${fmtDate(d.created)}</div>`}</div>`;
 }
 let anchor = 0;
 export function togglePick(id: any, i: number, range?: boolean) {
@@ -123,14 +125,17 @@ export function Main() {
           ${folder && !view && canWrite() && html`<span class="only-wide"><${MenuButton} items=${folderMenu(folder)} title=${t('Folder options')} right cls="btn icon ghost" /></span>`}</div>
         <div class="row"><span class="sub grow">${tn(s.total, '{n} document', '{n} documents')}</span>
           <select title=${t('Sort')} value=${r.sort} onChange=${(e) => nav({ sort: e.target.value })}>${sorts.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
-          <button class="btn icon ghost sm" title=${t('Change view (V)')} onClick=${toggleGrid}><${Icon} n=${s.grid ? 'rows' : 'grid'} /></button></div></div>
+          <div class="seg view-switch" role="group" aria-label=${t('Change layout (V)')}>
+            <button class=${s.layout === 'list' ? 'on' : ''} title=${t('List view')} aria-pressed=${s.layout === 'list'} onClick=${() => setLayout('list')}><${Icon} n="rows" /></button>
+            <button class=${s.layout === 'cards' ? 'on' : ''} title=${t('Card view')} aria-pressed=${s.layout === 'cards'} onClick=${() => setLayout('cards')}><${Icon} n="cards" /></button>
+          </div></div></div>
       ${browsing && (tiles.length > 0 || canWrite() || (!r.f && s.views.length > 0)) && html`<div class="folders">
         ${!r.f && s.views.map((v) => html`<${ViewCard} v=${v} key=${'v' + v.id} />`)}
         ${tiles.map((f) => html`<${FolderCard} f=${f} key=${f.id} />`)}
         ${canWrite() && html`<button class="fcard new" onClick=${() => newFolder(r.f)}><span class="fc-back" /><span class="fc-front"><${Icon} n="plus" /><span class="name">${t('New folder')}</span></span></button>`}</div>`}
       ${!s.docs.length && !s.loading ? html`<div class="empty"><div><div class="big"><${Icon} n=${empty[0]} /></div><h3>${empty[1]}</h3><div>${empty[2]}</div>
           ${!filtered && r.view === 'all' && canWrite() && html`<button class="btn primary" onClick=${addDocs}><${Icon} n="upload" />${t('Add documents')}</button>`}</div></div>`
-        : html`<div class=${s.grid ? 'grid' : ''}>${s.docs.map((d, i) => html`<${DocRow} d=${d} i=${i} key=${d.id} />`)}</div><div ref=${more} style="height:1px" />`}
+        : html`<div class=${s.layout === 'cards' ? 'cards' : ''}>${s.docs.map((d, i) => html`<${DocRow} d=${d} i=${i} key=${d.id} />`)}</div><div ref=${more} style="height:1px" />`}
     </div></main>`;
 }
 /** Abre el selector nativo al pulsar cualquier parte del chip, sin dejar seleccionado un segmento (mm/dd). */
@@ -149,5 +154,11 @@ function onListScroll(e) {
   cancelAnimationFrame(scrollFrame);
   scrollFrame = requestAnimationFrame(() => el.parentElement?.classList.toggle('scrolled', el.scrollTop > 52));
 }
-export function toggleGrid() { localStorage.grid = S().grid ? '0' : '1'; store.set({ grid: !S().grid }); }
+export function setLayout(layout: 'list' | 'cards') {
+  localStorage.layout = layout; localStorage.removeItem('grid');
+  store.set({ layout });
+}
+export function cycleLayout() {
+  setLayout(S().layout === 'list' ? 'cards' : 'list');
+}
 

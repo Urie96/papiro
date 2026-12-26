@@ -71,7 +71,7 @@ const ES = {
   'From': 'Desde', 'To': 'Hasta', 'Clear': 'Limpiar',
   '{n} document': '{n} documento', '{n} documents': '{n} documentos',
   '{n} document · total {amount}': '{n} documento · suman {amount}', '{n} documents · total {amount}': '{n} documentos · suman {amount}',
-  'Sort': 'Ordenar', 'Change view (V)': 'Cambiar vista (V)',
+  'Sort': 'Ordenar', 'Change view (V)': 'Cambiar vista (V)', 'Change layout (V)': 'Cambiar diseño (V)', 'List view': 'Vista de lista', 'Card view': 'Vista de tarjetas',
   // detail
   'Couldn’t show page {n}': 'No se pudo mostrar la página {n}',
   'The extracted text is still available in the Text tab. If the problem continues, an admin can check it in Settings → Health.': 'El texto extraído sigue disponible en la pestaña Texto. Si el problema continúa, un administrador puede revisarlo en Ajustes → Salud.',
@@ -534,7 +534,7 @@ const ZH = {
   "{n} document · total {amount}": "{n} 个文档 · 合计 {amount}",
   "{n} documents · total {amount}": "{n} 个文档 · 合计 {amount}",
   "Sort": "排序",
-  "Change view (V)": "切换视图 (V)",
+  "Change view (V)": "切换视图 (V)", "Change layout (V)": "切换布局 (V)", "List view": "列表视图", "Card view": "卡片视图",
   "Couldn’t show page {n}": "无法显示第 {n} 页",
   "The extracted text is still available in the Text tab. If the problem continues, an admin can check it in Settings → Health.": "提取的文字仍可在“文本”标签页查看。如果问题持续，管理员可在 设置 → 健康 中检查。",
   "Page {n}": "第 {n} 页",

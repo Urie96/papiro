@@ -8,7 +8,7 @@ import { Dialog, usePop } from './ui';
 import { Auth } from './auth';
 import { Consent, Settings, Help } from './settings';
 import { Sidebar, Tabbar, UploadSheet, Jobs } from './shell';
-import { Main, togglePick, toggleGrid } from './list';
+import { Main, togglePick, cycleLayout } from './list';
 import { Detail } from './detail';
 import { BulkBar } from './bulk';
 import { Palette } from './palette';
@@ -47,7 +47,7 @@ function onKey(e) {
   const map = {
     '/': () => document.getElementById('q')?.focus(), j: () => move(1), ArrowDown: () => move(1), k: () => move(-1), ArrowUp: () => move(-1),
     Enter: () => cur && nav({ doc: cur.id }), o: () => cur && nav({ doc: cur.id }), x: () => cur && togglePick(cur.id, s.cur), g: () => { gPending = Date.now(); },
-    u: () => pickFiles(), v: toggleGrid, d: () => setTheme(isDark() ? 'light' : 'dark'), ',': () => store.set({ modal: 'settings' }), '?': () => store.set({ modal: 'help' }),
+    u: () => pickFiles(), v: cycleLayout, d: () => setTheme(isDark() ? 'light' : 'dark'), ',': () => store.set({ modal: 'settings' }), '?': () => store.set({ modal: 'help' }),
     n: () => canWrite() && s.route.view === 'all' && newFolder(s.route.f),
     e: () => targets.size && inboxIds().length && markReviewed(targets, t('Marked as reviewed')),
     '#': () => targets.size && s.route.view !== 'trash' && trashDocs(targets, t('Moved to trash')), Delete: () => map['#'](),

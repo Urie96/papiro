@@ -17,9 +17,11 @@ export const parseHash = () => {
 /** Lo que se limpia al cambiar de vista. */
 export const HOME = { doc: null, tags: [], c: null, t: null, q: '', from: '', to: '', f: null };
 export const touch = matchMedia('(hover: none)').matches;
+const savedLayout = localStorage.layout;
+const initialLayout: 'list' | 'cards' = savedLayout === 'cards' ? 'cards' : savedLayout === 'list' ? 'list' : (savedLayout === 'grid' || localStorage.grid === '1') ? 'cards' : 'list';
 export const store = {
   state: { ready: false, setup: false, user: null, llm: false, labels: { tag: [], correspondent: [], doctype: [] }, folders: [], meta: false, stats: {}, route: parseHash(), docs: [], total: 0,
-    loading: false, cur: 0, picked: new Set(), fresh: new Set(), views: [], review: false, scan: false, jobs: [], toasts: [], modal: null, palette: false, grid: localStorage.grid === '1', menu: false, jobsOpen: false,
+    loading: false, cur: 0, picked: new Set(), fresh: new Set(), views: [], review: false, scan: false, jobs: [], toasts: [], modal: null, palette: false, layout: initialLayout, menu: false, jobsOpen: false,
     open: new Set(JSON.parse(localStorage.open || '[]')), dialog: null, sheet: null, install: null, online: navigator.onLine } as StoreState,
   subs: new Set(),
   set(patch) { Object.assign(this.state, typeof patch === 'function' ? patch(this.state) : patch); this.subs.forEach((f) => f()); },

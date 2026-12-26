@@ -247,7 +247,7 @@ export function Settings({ tab }) {
 export function Help() {
   const keys = [['/', t('Search')], ['⌘K · Ctrl K', t('Command palette')], ['J · ↓', t('Next document')], ['K · ↑', t('Previous document')], ['↵ · O', t('Open preview')], ['Esc', t('Close / clear selection')],
     ['X', t('Select')], [t('Shift + click'), t('Select range')], ['⌘A · Ctrl A', t('Select all')], ['E', t('Mark as reviewed')], ['T', t('Add tag')], ['C', t('Correspondent')], ['M', t('Move to a folder')], ['N', t('New folder')],
-    [t('#  ·  Del'), t('Move to trash')], ['U', t('Upload documents')], ['V', t('List / grid')], ['D', t('Light / dark mode')], [t('G then I · A · T'), t('Inbox · All · Trash')], [',', t('Settings')], ['?', t('This help')]];
+    [t('#  ·  Del'), t('Move to trash')], ['U', t('Upload documents')], ['V', t('Change layout (V)')], ['D', t('Light / dark mode')], [t('G then I · A · T'), t('Inbox · All · Trash')], [',', t('Settings')], ['?', t('This help')]];
   return html`<div class="veil center" onMouseDown=${(e) => e.target === e.currentTarget && store.set({ modal: null })}><div class="modal narrow scroll" style="width:min(640px,100%)"><div class="row"><h2 class="grow">${t('Keyboard shortcuts')}</h2><button class="btn icon ghost sm" title=${t('Close')} onClick=${() => store.set({ modal: null })}><${Icon} n="x" /></button></div><p class="muted">${t('You can do everything without leaving the keyboard.')}</p>
     <div class="keys">${keys.map(([k, l]) => html`<div><span>${l}</span><kbd>${k}</kbd></div>`)}</div></div></div>`;
 }

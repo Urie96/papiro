@@ -23,7 +23,7 @@ export interface StoreState {
   meta: boolean; stats: Stats; route: Route; docs: Doc[]; total: number; loading: boolean;
   cur: number; picked: Set<number>; fresh: Set<number>;
   views: SavedView[]; review: boolean; scan: boolean; jobs: Job[]; toasts: Toast[];
-  modal: string | null; palette: boolean; grid: boolean; menu: boolean; jobsOpen: boolean;
+  modal: string | null; palette: boolean; layout: 'list' | 'cards'; menu: boolean; jobsOpen: boolean;
   open: Set<number>; dialog: DialogConfig | null; sheet: string | null; install: any;
   online: boolean; [key: string]: any;
 }
