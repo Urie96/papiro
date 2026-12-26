@@ -151,7 +151,7 @@ pub fn export(dest: &Path) -> Result<String, String> {
         let name_of = |i: Option<i64>| i.and_then(|i| labels.get(&i).cloned());
         out.push(json!({
             "id": d.id, "title": d.title, "date": d.created, "added": d.added, "file": name, "archive_file": d.has_archive.then_some(archive),
-            "original_name": d.original_name, "sha256": d.sha256, "pages": d.pages, "asn": d.asn,
+            "original_name": d.original_name, "sha256": d.sha256, "pages": d.pages,
             "correspondent": name_of(d.correspondent_id), "document_type": name_of(d.doctype_id),
             "tags": d.tags.iter().filter_map(|t| labels.get(t)).collect::<Vec<_>>(), "summary": d.summary, "custom_fields": d.custom,
             "notes": d.notes, "in_trash": d.deleted_at.is_some(), "private": d.is_private, "text": d.content,

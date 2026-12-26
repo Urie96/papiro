@@ -1,18 +1,17 @@
 //! Lo que se abre sin iniciar sesión, siempre con un token largo y aleatorio en la URL:
 //! - `/s/{token}`: un documento compartido con un enlace que caduca (solo lectura, sin cuenta).
-//! - `/cal/{token}.ics`: el calendario de vencimientos de un usuario, para suscribirse desde el teléfono.
 //! - `/b/{token}`: un expediente compartido (sus documentos, uno por uno o en .zip).
 //!
 //! Los tokens se guardan solo como hash; revocarlos (o que caduquen) deja el enlace muerto al instante.
-use crate::{api, auth, db, ingest, oauth, store};
+use crate::{api, auth, db, ingest, store};
 use axum::{
     Router,
     extract::{Path, Query, Request},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
     routing::get,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
@@ -242,78 +241,11 @@ async fn bundle_zip(Path(token): Path<String>, req: Request) -> Response {
     }
 }
 
-// ───────────────────────── calendario de vencimientos ─────────────────────────
-
-/// Texto de iCalendar: escapa y parte las líneas largas a 75 bytes (RFC 5545).
-fn ical_line(out: &mut String, line: &str) {
-    let mut width = 0;
-    for ch in line.chars() {
-        if width + ch.len_utf8() > 74 {
-            out.push_str("\r\n ");
-            width = 1;
-        }
-        out.push(ch);
-        width += ch.len_utf8();
-    }
-    out.push_str("\r\n");
-}
-fn ical_text(s: &str) -> String {
-    s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace(['\r', '\n'], " ")
-}
-
-async fn calendar(Path(token): Path<String>, headers: HeaderMap) -> Response {
-    let token = token.trim_end_matches(".ics");
-    let user = db::with(|c| {
-        c.query_row("SELECT id, username, role FROM users WHERE calendar_hash=?", [auth::sha(token)], |r| Ok(auth::AuthUser::new(r.get(0)?, r.get(1)?, r.get(2)?)))
-            .optional()
-    })
-    .ok()
-    .flatten();
-    let Some(u) = user else { return StatusCode::NOT_FOUND.into_response() };
-    let origin = oauth::origin(&headers);
-    let stamp: String = db::with(|c| c.query_row("SELECT strftime('%Y%m%dT%H%M%SZ','now')", [], |r| r.get(0))).unwrap_or_default();
-    let mut out = String::new();
-    for l in ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Papiro//Due dates//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:Papiro", "REFRESH-INTERVAL;VALUE=DURATION:PT6H", "X-PUBLISHED-TTL:PT6H"] {
-        ical_line(&mut out, l);
-    }
-    for (id, title, expires, _) in store::due(&u, None).unwrap_or_default() {
-        let date = expires.replace('-', "");
-        for l in [
-            "BEGIN:VEVENT".to_string(),
-            format!("UID:papiro-doc-{id}@{}", origin.split("://").nth(1).unwrap_or("papiro")),
-            format!("DTSTAMP:{stamp}"),
-            format!("DTSTART;VALUE=DATE:{date}"),
-            format!("SUMMARY:{}", ical_text(&format!("⏰ {title}"))),
-            format!("URL:{origin}/#/?doc={id}"),
-            format!("DESCRIPTION:{}", ical_text(&format!("{origin}/#/?doc={id}"))),
-            "TRANSP:TRANSPARENT".into(),
-            "BEGIN:VALARM".into(),
-            "ACTION:DISPLAY".into(),
-            format!("DESCRIPTION:{}", ical_text(&title)),
-            "TRIGGER:-P7D".into(),
-            "END:VALARM".into(),
-            "END:VEVENT".into(),
-        ] {
-            ical_line(&mut out, &l);
-        }
-    }
-    ical_line(&mut out, "END:VCALENDAR");
-    private_headers(([(header::CONTENT_TYPE, "text/calendar; charset=utf-8")], out).into_response())
-}
-
-/// Crea (o reemplaza) el enlace de calendario del usuario y devuelve el token nuevo.
-pub fn new_calendar(user_id: i64) -> Result<String, store::Error> {
-    let token = crate::random_hex(24);
-    db::with(|c| c.execute("UPDATE users SET calendar_hash=? WHERE id=?", params![auth::sha(&token), user_id]))?;
-    Ok(token)
-}
-
 pub fn router() -> Router {
     Router::new()
         .route("/s/{token}", get(page))
         .route("/s/{token}/file", get(file))
         .route("/s/{token}/pages/{n}", get(page_img))
-        .route("/cal/{token}", get(calendar))
         .route("/b/{token}", get(bundle_page))
         .route("/b/{token}/zip", get(bundle_zip))
         .route("/b/{token}/d/{doc}", get(bundle_doc))
@@ -322,15 +254,6 @@ pub fn router() -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ical_folding_and_escaping() {
-        let mut out = String::new();
-        ical_line(&mut out, &format!("SUMMARY:{}", ical_text(&"Póliza; seguro, coche ".repeat(5))));
-        assert!(out.lines().all(|l| l.len() <= 75), "{out}");
-        assert!(out.contains("\\;") && out.contains("\\,"));
-        assert!(out.ends_with("\r\n"));
-    }
 
     #[test]
     fn html_escaping() {

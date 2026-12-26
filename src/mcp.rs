@@ -72,8 +72,6 @@ fn tools(u: &AuthUser) -> Value {
                 "document_type": s("Document type name; empty string clears it"),
                 "folder": s("Folder path to move the document into, e.g. Home/Receipts (created if missing); empty string removes it from its folder"),
                 "add_tags": names("Tag names to add"), "remove_tags": names("Tag names to remove"),
-                "due_date": s("Expiry/due date YYYY-MM-DD; empty string clears it"),
-                "amount": {"type": "number", "description": "Amount (total of an invoice or receipt)"},
                 "summary": s("Short summary to store with the document"), "note": s("Text of a note to append")}}}),
             json!({"name": "upload_document", "annotations": write("Upload a document", false),
              "description": "Add a document to the archive and wait until it is processed (text extraction/OCR). Give exactly one of: content_base64 (PDF, image, Office file), text (plain text/markdown) or source_url (a public https link to download). Returns the new document, or the existing one if the same file was already archived.",
@@ -106,7 +104,7 @@ impl Names {
             "id": d.id, "title": d.title, "date": d.created, "added": d.added, "pages": d.pages, "file_name": d.original_name, "mime_type": d.mime,
             "correspondent": name(d.correspondent_id), "document_type": name(d.doctype_id), "folder": d.folder_id.and_then(|f| self.1.get(&f)),
             "tags": d.tags.iter().filter_map(|t| self.0.get(t)).collect::<Vec<_>>(),
-            "summary": d.summary, "due_date": d.expires, "amount": d.amount,
+            "summary": d.summary,
             "snippet": d.snippet.as_ref().map(|s| s.replace(['\u{1}', '\u{2}'], "**")),
         })
     }
@@ -324,8 +322,6 @@ async fn call_tool(u: &AuthUser, name: &str, a: &Value) -> Result<Out, String> {
                 correspondent_id: ensure("correspondent", &a["correspondent"])?,
                 doctype_id: ensure("doctype", &a["document_type"])?,
                 folder_id,
-                expires: a["due_date"].as_str().map(|d| Some(d.to_string()).filter(|d| !d.is_empty())),
-                amount: a["amount"].as_f64().map(Some),
                 add_tags: Some(strs(&a["add_tags"]).iter().map(|t| store::ensure_label("tag", t)).collect::<Result<_, _>>().map_err(e)?),
                 remove_tags: Some(strs(&a["remove_tags"]).iter().filter_map(|t| label_id("tag", t).ok()).collect()),
                 summary: a["summary"].as_str().map(|s| Some(s.to_string())),

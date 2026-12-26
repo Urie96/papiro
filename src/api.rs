@@ -71,7 +71,7 @@ pub struct ErrorBody {
         (name = "queue", description = "Ingest status and live events"),
         (name = "webhooks", description = "Signed HTTP notifications when a document changes"),
         (name = "notifications", description = "Push notifications to the browser or the installed app"),
-        (name = "sharing", description = "Temporary links to a document, smart folders and the due-date calendar"),
+        (name = "sharing", description = "Temporary links to a document and smart folders"),
         (name = "bundles", description = "Bundles: the checklist of documents a procedure asks for, exported as a .zip or a link"),
         (name = "account", description = "Session, users and API tokens"),
         (name = "system", description = "Health, integrity and audit log (administrators)")
@@ -150,7 +150,6 @@ pub fn router() -> (axum::Router, utoipa::openapi::OpenApi) {
         .routes(routes!(delete_view))
         .routes(routes!(list_shares, create_share))
         .routes(routes!(delete_share))
-        .routes(routes!(create_calendar, delete_calendar))
         .routes(routes!(push_status))
         .routes(routes!(push_subscribe))
         .routes(routes!(push_unsubscribe))
@@ -363,7 +362,7 @@ async fn get_document(u: AuthUser, Path(id): Path<i64>) -> Res<Json<Document>> {
 
 /// Edit a document
 ///
-/// Only the fields sent are changed. `null` in `correspondent_id`, `doctype_id`, `asn` or `summary` clears them.
+/// Only the fields sent are changed. `null` in `correspondent_id`, `doctype_id` or `summary` clears them.
 #[utoipa::path(patch, path = "/api/documents/{id}", tag = "documents", params(("id" = i64, Path,)), request_body = DocPatch,
     responses((status = 200, body = Document), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
 async fn update_document(Editor(u): Editor, Path(id): Path<i64>, Json(p): Json<DocPatch>) -> Res<Json<Document>> {
@@ -385,8 +384,8 @@ struct SuggestAction {
 
 /// Local analysis suggestions
 ///
-/// Papiro analyzes every document without anything leaving the server: rules detect the expiry date, the amount,
-/// the CURP and the RFC, and it proposes a folder, type, correspondent and tags by similarity to what is already filed.
+/// Papiro analyzes every document without anything leaving the server: rules detect the CURP and the RFC,
+/// and it proposes a folder, type, correspondent and tags by similarity to what is already filed.
 /// This endpoint accepts or dismisses the pending suggestions, or requests a fresh analysis.
 #[utoipa::path(post, path = "/api/documents/{id}/suggest", tag = "documents", params(("id" = i64, Path,)), request_body = SuggestAction,
     responses((status = 200, body = Document), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody)))]
@@ -1177,10 +1176,6 @@ struct PushStatus {
     folders: Option<Vec<i64>>,
     /// Result of the last delivery to this device (HTTP status of the push service)
     last_status: Option<String>,
-    /// This device also gets the daily due-date reminder
-    reminders: bool,
-    /// A calendar feed exists for your due dates
-    calendar: bool,
 }
 
 /// Notification status
@@ -1192,9 +1187,7 @@ async fn push_status(u: AuthUser, Query(q): Query<PushQuery>) -> Res<Json<PushSt
         devices: crate::push::count(u.id),
         subscribed: this.is_some(),
         last_status: this.as_ref().map(|t| t.1.clone()).filter(|s| !s.is_empty()),
-        reminders: this.as_ref().is_none_or(|t| t.2),
         folders: this.and_then(|t| t.0),
-        calendar: db::with(|c| c.query_row("SELECT calendar_hash IS NOT NULL FROM users WHERE id=?", [u.id], |r| r.get(0))).unwrap_or(false),
     }))
 }
 
@@ -1213,8 +1206,6 @@ struct PushSubscribe {
     folders: Option<Vec<i64>>,
     /// Language of the notifications (`en` or `es`)
     lang: Option<String>,
-    /// Daily reminder of documents due today, tomorrow, in 7 and in 30 days (default true)
-    reminders: Option<bool>,
 }
 
 /// Subscribe this device to notifications
@@ -1227,7 +1218,7 @@ async fn push_subscribe(u: AuthUser, Json(p): Json<PushSubscribe>) -> Res<Status
         return Err(forbidden("a token limited to some folders or apps cannot do this"));
     }
     let folders = p.folders.filter(|f| !f.is_empty());
-    let sub = crate::push::Subscription { endpoint: p.endpoint, p256dh: p.keys.p256dh, auth: p.keys.auth, folders, lang: p.lang.unwrap_or_else(|| "en".into()), reminders: p.reminders.unwrap_or(true) };
+    let sub = crate::push::Subscription { endpoint: p.endpoint, p256dh: p.keys.p256dh, auth: p.keys.auth, folders, lang: p.lang.unwrap_or_else(|| "en".into()) };
     tokio::task::spawn_blocking(move || crate::push::subscribe(u.id, &sub)).await.map_err(bad)??;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1250,20 +1241,9 @@ struct PushTest {
     devices: usize,
 }
 
-#[derive(Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-struct PushTestQuery {
-    /// Send today's due-date reminder now instead of a test message
-    reminders: Option<bool>,
-}
-
 /// Send a test notification to all your devices
-#[utoipa::path(post, path = "/api/push/test", tag = "notifications", params(PushTestQuery), responses((status = 200, body = PushTest)))]
-async fn push_test(u: AuthUser, Query(q): Query<PushTestQuery>) -> Res<Json<PushTest>> {
-    if q.reminders == Some(true) {
-        let today: String = db::with(|c| c.query_row("SELECT date('now','localtime')", [], |r| r.get(0))).map_err(store::Error::from)?;
-        return Ok(Json(PushTest { devices: tokio::task::spawn_blocking(move || crate::push::send_reminders(&today, Some(u.id))).await.map_err(bad)? }));
-    }
+#[utoipa::path(post, path = "/api/push/test", tag = "notifications", responses((status = 200, body = PushTest)))]
+async fn push_test(u: AuthUser) -> Res<Json<PushTest>> {
     Ok(Json(PushTest { devices: crate::push::test(u.id) }))
 }
 
@@ -1397,35 +1377,6 @@ async fn delete_share(Editor(u): Editor, Path(id): Path<i64>) -> Res<StatusCode>
     store::authorize(&u, doc)?;
     db::with(|c| c.execute("DELETE FROM shares WHERE id=?", [id])).map_err(store::Error::from)?;
     store::audit(Some(&u), "share link revoked", &format!("document {doc}"), "");
-    Ok(StatusCode::NO_CONTENT)
-}
-
-// ───────────────────────── calendario ─────────────────────────
-
-#[derive(Serialize, ToSchema)]
-struct CalendarLink {
-    /// Subscribe to this URL from your calendar app (it is shown only once; creating a new one revokes the old)
-    url: String,
-}
-
-/// Create the due-date calendar link
-#[utoipa::path(post, path = "/api/calendar", tag = "sharing", responses((status = 201, body = CalendarLink)))]
-async fn create_calendar(u: AuthUser, headers: HeaderMap) -> Res<(StatusCode, Json<CalendarLink>)> {
-    if u.limited() || u.read_only {
-        return Err(forbidden("a token limited to some folders or apps cannot do this"));
-    }
-    let token = crate::public::new_calendar(u.id)?;
-    store::audit(Some(&u), "calendar link created", &u.username, "");
-    Ok((StatusCode::CREATED, Json(CalendarLink { url: format!("{}/cal/{token}.ics", crate::oauth::origin(&headers)) })))
-}
-
-/// Revoke the due-date calendar link
-#[utoipa::path(delete, path = "/api/calendar", tag = "sharing", responses((status = 204)))]
-async fn delete_calendar(u: AuthUser) -> Res<StatusCode> {
-    if u.limited() || u.read_only {
-        return Err(forbidden("a token limited to some folders or apps cannot do this"));
-    }
-    db::with(|c| c.execute("UPDATE users SET calendar_hash=NULL WHERE id=?", [u.id])).map_err(store::Error::from)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

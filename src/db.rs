@@ -112,7 +112,7 @@ pub fn init(path: PathBuf) -> Result<Vec<i64>, String> {
 
 /// Cada entrada se aplica una sola vez, en orden y dentro de una transacción. Nunca se edita una
 /// migración ya publicada: los cambios de esquema se añaden como una entrada nueva.
-const MIGRATIONS: &[(i64, &str)] = &[(1, V1), (2, V2), (3, V3), (4, V4), (5, V5), (6, V6), (7, V7)];
+const MIGRATIONS: &[(i64, &str)] = &[(1, V1), (2, V2), (3, V3), (4, V4), (5, V5), (6, V6), (7, V7), (8, V8), (9, V9)];
 
 const V1: &str = r#"
 CREATE TABLE users(
@@ -270,4 +270,42 @@ CREATE TABLE bundle_shares(
   user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT UNIQUE NOT NULL, expires TEXT NOT NULL,
   views INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT (datetime('now')));
 ALTER TABLE labels ADD COLUMN is_person INTEGER NOT NULL DEFAULT 0;
+"#;
+
+// v8: remove the document expiry/due-date concept.
+const V8: &str = r#"
+DROP INDEX IF EXISTS documents_expires;
+ALTER TABLE documents DROP COLUMN expires;
+"#;
+
+// v9: remove amount and archive serial number (ASN). Rebuild documents because asn was UNIQUE.
+const V9: &str = r#"
+PRAGMA legacy_alter_table=ON;
+ALTER TABLE documents RENAME TO documents_old;
+CREATE TABLE documents(
+  id INTEGER PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL DEFAULT '',
+  created TEXT NOT NULL, added TEXT NOT NULL DEFAULT (datetime('now')), modified TEXT NOT NULL DEFAULT (datetime('now')),
+  correspondent_id INTEGER REFERENCES labels(id) ON DELETE SET NULL,
+  doctype_id INTEGER REFERENCES labels(id) ON DELETE SET NULL,
+  original_name TEXT NOT NULL, mime TEXT NOT NULL, ext TEXT NOT NULL,
+  size INTEGER NOT NULL, pages INTEGER NOT NULL DEFAULT 0, sha256 TEXT UNIQUE NOT NULL,
+  has_archive INTEGER NOT NULL DEFAULT 0, has_thumb INTEGER NOT NULL DEFAULT 0,
+  summary TEXT, custom TEXT NOT NULL DEFAULT '{}', deleted_at TEXT,
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL, is_private INTEGER NOT NULL DEFAULT 0,
+  folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL, suggest TEXT NOT NULL DEFAULT '{}');
+INSERT INTO documents(id,title,content,created,added,modified,correspondent_id,doctype_id,original_name,mime,ext,size,pages,sha256,has_archive,has_thumb,summary,custom,deleted_at,owner_id,is_private,folder_id,suggest)
+SELECT id,title,content,created,added,modified,correspondent_id,doctype_id,original_name,mime,ext,size,pages,sha256,has_archive,has_thumb,summary,custom,deleted_at,owner_id,is_private,folder_id,suggest FROM documents_old;
+DROP TABLE documents_old;
+CREATE INDEX documents_created ON documents(created);
+CREATE INDEX documents_corr ON documents(correspondent_id);
+CREATE INDEX documents_type ON documents(doctype_id);
+CREATE INDEX documents_folder ON documents(folder_id);
+CREATE TRIGGER docs_ai AFTER INSERT ON documents BEGIN
+  INSERT INTO docs_fts(rowid, title, content) VALUES (new.id, new.title, new.content); END;
+CREATE TRIGGER docs_ad AFTER DELETE ON documents BEGIN
+  INSERT INTO docs_fts(docs_fts, rowid, title, content) VALUES ('delete', old.id, old.title, old.content); END;
+CREATE TRIGGER docs_au AFTER UPDATE OF title, content ON documents BEGIN
+  INSERT INTO docs_fts(docs_fts, rowid, title, content) VALUES ('delete', old.id, old.title, old.content);
+  INSERT INTO docs_fts(rowid, title, content) VALUES (new.id, new.title, new.content); END;
+PRAGMA legacy_alter_table=OFF;
 "#;

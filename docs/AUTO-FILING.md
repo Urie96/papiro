@@ -8,8 +8,6 @@ Papiro analyses every document **on your own server**. No language model, no ext
 
 | Value | How it's detected |
 |---|---|
-| Expiry date | The latest date right after words like "vigencia", "vence", "válido hasta", "expires", "valid until"… A bare year ("VIGENCIA 2029") means December 31 |
-| Amount | The largest money-looking number (with `$` or decimals) after "total" (not "subtotal") |
 | CURP and RFC | Mexican personal and tax IDs, by their format with the embedded date validated; only when the document contains exactly one |
 
 **Suggestions by similarity** (folder, document type, correspondent and tags):
@@ -37,5 +35,4 @@ About 12 ms per analysis. Proposals with confidence ≥ 0.55 were all correct; b
 - **Those numbers come from a synthetic archive** with template text. Real scans with imperfect OCR will score lower; the thresholds live at the top of `src/suggest.rs`.
 - **It needs examples.** With no similar documents filed yet it proposes nothing; a new folder starts being suggested once it holds two or three documents.
 - **Types are harder than correspondents** when the text doesn't say what the document is.
-- **The rules are literal.** An expiry phrased differently, a total without `$` or decimals, or European number format (`1.234,56`) won't be detected. Both fields can be edited by hand.
 - It doesn't write titles or summaries and doesn't understand natural-language questions. For that there's the optional LLM integration (off by default; it sends text to the provider you configure).

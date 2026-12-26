@@ -218,12 +218,12 @@ fn import_doc(dir: &Path, r: &Value, m: &mut Maps, n: &mut BTreeMap<&'static str
     }
     let inserted = db::write(|c| {
         let id: i64 = c.query_row(
-            "INSERT INTO documents(id, title, content, created, added, modified, correspondent_id, doctype_id, asn, original_name, mime, ext,
+            "INSERT INTO documents(id, title, content, created, added, modified, correspondent_id, doctype_id, original_name, mime, ext,
                                    size, pages, sha256, has_archive, has_thumb, custom, deleted_at, folder_id)
              VALUES(?, ?, ?, coalesce(date(?), date('now')), coalesce(datetime(?), datetime('now')), coalesce(datetime(?), datetime('now')),
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime(?), ?) RETURNING id",
             params![store::next_doc_id(c)?, f["title"].as_str().unwrap_or(name), f["content"].as_str().unwrap_or(""), f["created"].as_str(), f["added"].as_str(), f["modified"].as_str(),
-                    label("correspondent", "correspondent"), label("doctype", "document_type"), f["archive_serial_number"].as_i64(), name,
+                    label("correspondent", "correspondent"), label("doctype", "document_type"), name,
                     f["mime_type"].as_str().unwrap_or("application/octet-stream"), ext, fs::metadata(&src).map(|x| x.len() as i64).unwrap_or(0),
                     // La miniatura se genera la primera vez que se pide (importar 10 000 documentos no lanza 10 000 procesos).
                     pages, sha, archive.is_some(), pdf.is_some(), custom.to_string(), f["deleted_at"].as_str(), folder],

@@ -41,7 +41,7 @@ export function Review() {
         onPointerDown=${behind ? null : down} onPointerMove=${behind ? null : move} onPointerUp=${behind ? null : up} onPointerCancel=${behind ? null : up}>
       <div class="rimg">${pdf ? html`<img draggable=${false} src=${`/api/documents/${x.id}/pages/1?v=2`} alt="" />` : x.has_thumb ? html`<img draggable=${false} src=${`/api/documents/${x.id}/thumb?v=2`} alt="" />` : html`<span>${x.original_name.split('.').pop()}</span>`}
         <i class="stamp yes">${t('File it')}</i><i class="stamp no">${t('Later')}</i><i class="stamp up">${t('Edit')}</i></div>
-      <div class="rinfo"><b>${x.title}</b><small>${[fmtDate(x.created), x.amount != null && fmtMoney(x.amount), x.pages > 1 && tn(x.pages, '{n} page', '{n} pages')].filter(Boolean).join(' · ')}</small>
+      <div class="rinfo"><b>${x.title}</b><small>${[fmtDate(x.created), x.pages > 1 && tn(x.pages, '{n} page', '{n} pages')].filter(Boolean).join(' · ')}</small>
         <div class="rchips">${sg.pend.map((p) => html`<span class="rchip sug"><${Icon} n=${p.icon} />${p.name}</span>`)}
           ${!sg.pend.length && folder && html`<span class="rchip"><${Icon} n="folder" />${folder.name}</span>`}
           ${!sg.pend.length && !folder && html`<span class="rchip faint">${t('No suggestions: it stays where it is')}</span>`}</div></div></div>`;

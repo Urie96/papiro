@@ -58,7 +58,7 @@ Same machine, same documents, one app at a time. Every number has a script and r
 ## On your phone
 
 <p align="center">
-  <img src="docs/img/mobile.jpg" alt="Papiro on a phone: the archive, the due-dates view in dark mode, and a document with suggestions" width="820">
+  <img src="docs/img/mobile.jpg" alt="Papiro on a phone: the archive, a document with suggestions, and dark mode" width="820">
 </p>
 
 Long-press the app icon for shortcuts (Android, desktop): scan, upload to the last folder, review the inbox, search. The icon shows how many documents are waiting in the inbox.
@@ -86,7 +86,7 @@ docker compose exec webserver document_exporter ../export
 papiro import /path/to/export
 ```
 
-Brings over documents (original, archived PDF and already-extracted text, so **no OCR is redone**), dates, ASNs, tags with colours, hierarchy and inbox flag, correspondents, document types with their matching rules, notes and custom fields. Storage paths become folders. Every original is checked against the manifest's SHA-256. It's idempotent: run it twice, get the same archive. At the end it lists what had no equivalent (users, permissions, saved views, workflows, mail rules).
+Brings over documents (original, archived PDF and already-extracted text, so **no OCR is redone**), dates, tags with colours, hierarchy and inbox flag, correspondents, document types with their matching rules, notes and custom fields. Storage paths become folders. Every original is checked against the manifest's SHA-256. It's idempotent: run it twice, get the same archive. At the end it lists what had no equivalent (users, permissions, saved views, workflows, mail rules).
 
 ## Why it's so much lighter
 
@@ -111,8 +111,7 @@ Papiro is faster partly **because it does less**: no PDF/A, no page cleaning or 
 - **OCR that doesn't redo work.** Pages that already have text skip OCR. Pages scanned sideways or upside down are detected and fixed. 
 - **Instant search.** SQLite FTS5 with ranking, highlighted snippets and filters by tag, correspondent, type, folder and date. Results appear as you type.
 - **Folders, tags, correspondents and types.** Nested folders, drag documents onto them, bulk edit anything.
-- **Local auto-filing.** Papiro suggests folder, type, correspondent and tags based on similar documents you've already filed, and finds expiry dates and amounts. **Nothing leaves your server**: no model, no API call. [How it works and how accurate it is →](docs/AUTO-FILING.md)
-- **Expiry tracking.** An "expiring" view with everything that's expired or due in 60 days (IDs, insurance policies, contracts), and amounts summed over any list.
+- **Local auto-filing.** Papiro suggests folder, type, correspondent and tags based on similar documents you've already filed. **Nothing leaves your server**: no model, no API call. [How it works and how accurate it is →](docs/AUTO-FILING.md)
 - **Phone-first and installable.** A PWA with a bottom tab bar, camera capture and the Android share sheet. Folders look and open like real folders (their latest documents peek out), pages slide in and out like a native app, swipe from the edge to go back, pull to refresh. All of it is CSS and the browser's View Transitions: no animation library, nothing extra on the server. Works on desktop with three panes, a command palette (`⌘K`) and keyboard shortcuts for everything.
 - **Inbox review, card by card.** Swipe right to accept the suggestions and file it, left for later, up to edit.
 - **Smart folders.** Save any search or filter; it shows up as a folder that is always up to date.
@@ -124,7 +123,6 @@ Papiro is faster partly **because it does less**: no PDF/A, no page cleaning or 
 - **People.** Mark tags as people (or the house, the dog): they show as avatars on each document and as one-tap filters.
 - **Undo instead of "are you sure?".** Move, tag, file or trash, and undo from the notice. On the phone, long-press a document and drag it onto a folder.
 - **Offline copies.** Keep your ID, insurance or prescription on the phone and open it without signing in to the server.
-- **Due-date reminders.** One daily push with what is due today, tomorrow, in 7 and in 30 days, and a calendar feed (`.ics`) for Apple, Google or Outlook.
 - **Push notifications.** Get notified on your phone or desktop when a new document arrives by email, the watched folder, the API, an AI agent or another person, optionally only for some folders. Standard Web Push (VAPID + aes128gcm) straight from your server: no Firebase project, no third-party account.
 - **Built for scripts and AI.** REST API with an OpenAPI 3.1 spec, signed webhooks with a persistent retry queue, read-only, expiring and folder-limited API tokens, and an **MCP server with sign-in** so Claude, ChatGPT or any MCP client can browse, search, read, look at pages, upload and file documents, only in the folders you allow.
 - **Multi-user.** Admin, editor and viewer roles, private documents, an audit log.
@@ -264,8 +262,8 @@ src/api.rs      REST API with OpenAPI annotations
 src/auth.rs     users, sessions, tokens, roles, throttling
 src/mcp.rs      MCP server
 src/oauth.rs    OAuth 2.1 sign-in for MCP clients (PKCE, dynamic registration, folder-limited grants)
-src/push.rs     Web Push notifications (VAPID, RFC 8291 encryption) and daily due-date reminders
-src/public.rs   pages that open without signing in: share links, shared bundles (.zip) and the calendar feed
+src/push.rs     Web Push notifications (VAPID, RFC 8291 encryption) and per-document reminders
+src/public.rs   pages that open without signing in: share links and shared bundles (.zip)
 src/import.rs   Paperless-ngx importer
 src/backup.rs   backup, restore and export
 web/            UI: Vite + Preact + TypeScript (htm templates), embedded in the binary
@@ -290,7 +288,12 @@ $PAPIRO_OCR_SCRIPT <input_file> <output_prefix> [extra args...]
 - The script is responsible for its own orientation detection, rotation, and preserving/overlaying PDF pages. Papiro does not inspect the PDF or rotate anything.
 - Environment variables such as `PAPIRO_OCR_THREADS`, `PAPIRO_OCR_DPI`, `PAPIRO_OCR_ROTATE` are passed through to the script.
 
-`scripts/ocr-tesseract.py` is a ready-to-use adapter that wraps Tesseract, poppler-utils and `qpdf`, implementing the same pipeline Papiro used to do internally (skip pages with text, OCR missing pages, orientation correction, invisible text layer overlay). Any other OCR engine can be plugged in by implementing the same protocol.
+Two ready-to-use adapters are included:
+
+- `scripts/ocr-tesseract.py` wraps Tesseract, poppler-utils and `qpdf`, implementing the pipeline Papiro used to do internally (skip pages with text, OCR missing pages, orientation correction, invisible text layer overlay). Edit `LANGS` at the top to choose languages.
+- `scripts/ocr-ocrmypdf.sh` wraps OCRmyPDF and uses its `--skip-text`, `--rotate-pages` and invisible text layer support for both images and PDFs. Edit `LANGS` at the top to choose languages.
+
+Any other OCR engine can be plugged in by implementing the same protocol.
 
 ## Development
 
@@ -301,7 +304,7 @@ cargo run                        # serve the UI on :8000
 npm run dev                      # Vite dev server on :5173 (proxies /api to :8000)
 ```
 
-Needs poppler-utils (`pdfinfo`, `pdftoppm`) for previews/thumbnails and an OCR script via `PAPIRO_OCR_SCRIPT`. The bundled adapter `scripts/ocr-tesseract.py` additionally needs `python3`, `tesseract`, `qpdf`, and poppler-utils (`pdftotext`, `pdftoppm`, `pdfinfo`, `pdfimages`) on the `PATH`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Needs poppler-utils (`pdfinfo`, `pdftoppm`) for previews/thumbnails and an OCR script via `PAPIRO_OCR_SCRIPT`. The bundled adapter `scripts/ocr-tesseract.py` additionally needs `python3`, `tesseract`, `qpdf`, and poppler-utils (`pdftotext`, `pdftoppm`, `pdfinfo`, `pdfimages`) on the `PATH`. The `scripts/ocr-ocrmypdf.sh` adapter needs `bash`, `ocrmypdf` and `pdftotext` (and ImageMagick `magick` to flatten transparent PNGs). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 

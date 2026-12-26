@@ -378,8 +378,6 @@ pub struct Document {
     pub correspondent_id: Option<i64>,
     pub doctype_id: Option<i64>,
     pub tags: Vec<i64>,
-    /// Archive serial number of the physical copy (ASN)
-    pub asn: Option<i64>,
     pub original_name: String,
     pub mime: String,
     pub size: i64,
@@ -398,10 +396,6 @@ pub struct Document {
     pub is_private: bool,
     /// Folder it is in (null = no folder)
     pub folder_id: Option<i64>,
-    /// Expiry date (YYYY-MM-DD), detected from the text or set by hand
-    pub expires: Option<String>,
-    /// Total amount of the document, detected from the text or set by hand
-    pub amount: Option<f64>,
     /// Local analysis suggestions: `folder_id`, `doctype_id`, `correspondent_id` (each with
     /// `value`, `confidence`, `similar` and `applied`) and `tags` (a list). Those with `applied: true` were already applied automatically.
     #[schema(value_type = Object)]
@@ -416,13 +410,12 @@ pub struct Document {
     pub notes: Option<Vec<Note>>,
 }
 
-const DOC_COLS: &str = "d.id, d.title, d.created, d.added, d.modified, d.correspondent_id, d.doctype_id, d.asn,
+const DOC_COLS: &str = "d.id, d.title, d.created, d.added, d.modified, d.correspondent_id, d.doctype_id,
   d.original_name, d.mime, d.size, d.pages, d.sha256, d.has_archive, d.has_thumb, d.summary, d.custom, d.deleted_at,
-  (SELECT group_concat(tag_id) FROM document_tags WHERE doc_id=d.id), d.owner_id, d.is_private, d.folder_id, d.expires, d.amount, d.suggest";
+  (SELECT group_concat(tag_id) FROM document_tags WHERE doc_id=d.id), d.owner_id, d.is_private, d.folder_id, d.suggest";
 
 fn doc_row(r: &Row) -> rusqlite::Result<Document> {
-    let custom: String = r.get(16)?;
-    let tags: Option<String> = r.get(18)?;
+    let tags: Option<String> = r.get(17)?;
     Ok(Document {
         id: r.get(0)?,
         title: r.get(1)?,
@@ -431,24 +424,21 @@ fn doc_row(r: &Row) -> rusqlite::Result<Document> {
         modified: r.get(4)?,
         correspondent_id: r.get(5)?,
         doctype_id: r.get(6)?,
-        asn: r.get(7)?,
-        original_name: r.get(8)?,
-        mime: r.get(9)?,
-        size: r.get(10)?,
-        pages: r.get(11)?,
-        sha256: r.get(12)?,
-        has_archive: r.get(13)?,
-        has_thumb: r.get(14)?,
-        summary: r.get(15)?,
-        custom: serde_json::from_str(&custom).unwrap_or(json!({})),
-        deleted_at: r.get(17)?,
+        original_name: r.get(7)?,
+        mime: r.get(8)?,
+        size: r.get(9)?,
+        pages: r.get(10)?,
+        sha256: r.get(11)?,
+        has_archive: r.get(12)?,
+        has_thumb: r.get(13)?,
+        summary: r.get(14)?,
+        custom: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or(json!({})),
+        deleted_at: r.get(16)?,
         tags: tags.map(|t| t.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default(),
-        owner_id: r.get(19)?,
-        is_private: r.get(20)?,
-        folder_id: r.get(21)?,
-        expires: r.get(22)?,
-        amount: r.get(23)?,
-        suggest: serde_json::from_str(&r.get::<_, String>(24)?).unwrap_or(json!({})),
+        owner_id: r.get(18)?,
+        is_private: r.get(19)?,
+        folder_id: r.get(20)?,
+        suggest: serde_json::from_str(&r.get::<_, String>(21)?).unwrap_or(json!({})),
         snippet: None,
         content: None,
         notes: None,
@@ -559,13 +549,11 @@ pub struct SearchParams {
     pub from: Option<String>,
     /// Latest document date (YYYY-MM-DD)
     pub to: Option<String>,
-    /// Only documents that have expired or expire within the next 60 days (sorted by expiry date)
-    pub expiring: Option<bool>,
     /// Only documents with an inbox tag
     pub inbox: Option<bool>,
     /// Show the trash instead of the active documents
     pub trash: Option<bool>,
-    /// relevance | created | added | modified | title | asn | expires
+    /// relevance | created | added | modified | title
     pub sort: Option<String>,
     /// asc | desc
     pub order: Option<String>,
@@ -577,8 +565,6 @@ pub struct SearchParams {
 #[derive(Serialize, ToSchema)]
 pub struct DocList {
     pub total: i64,
-    /// Sum of the amounts of all matching documents (null if none has an amount)
-    pub amount_total: Option<f64>,
     pub items: Vec<Document>,
 }
 
@@ -650,9 +636,6 @@ pub fn search(p: &SearchParams, u: &AuthUser) -> Result<DocList> {
             args.push(v.to_string().into());
         }
     }
-    if p.expiring == Some(true) {
-        wh.push("d.expires <= date('now','localtime','+60 days')".into());
-    }
     if p.inbox == Some(true) {
         wh.push("d.id IN (SELECT doc_id FROM document_tags t JOIN labels l ON l.id=t.tag_id WHERE l.is_inbox)".into());
     }
@@ -663,18 +646,16 @@ pub fn search(p: &SearchParams, u: &AuthUser) -> Result<DocList> {
         ("NULL", "0")
     };
     let dir = if p.order.as_deref() == Some("asc") { "ASC" } else { "DESC" };
-    let order = match p.sort.as_deref().unwrap_or(if fts.is_some() { "relevance" } else if p.expiring == Some(true) { "expires" } else { "created" }) {
-        "expires" => format!("d.expires IS NULL, d.expires {}", if p.order.as_deref() == Some("desc") { "DESC" } else { "ASC" }),
+    let order = match p.sort.as_deref().unwrap_or(if fts.is_some() { "relevance" } else { "created" }) {
         "relevance" if fts.is_some() => format!("{rank} ASC, d.created DESC"),
         "added" => format!("d.added {dir}, d.id {dir}"),
         "modified" => format!("d.modified {dir}"),
         "title" => format!("d.title COLLATE NOCASE {dir}"),
-        "asn" => format!("d.asn IS NULL, d.asn {dir}"),
         _ => format!("d.created {dir}, d.id {dir}"),
     };
     let wh = wh.join(" AND ");
     Ok(db::with(|c| {
-        let (total, amount_total) = c.query_row(&format!("SELECT count(*), sum(d.amount) FROM {from} WHERE {wh}"), params_from_iter(&args), |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let total = c.query_row(&format!("SELECT count(*) FROM {from} WHERE {wh}"), params_from_iter(&args), |r| r.get(0))?;
         args.push(p.limit.unwrap_or(50).clamp(1, 200).into());
         args.push(p.offset.unwrap_or(0).max(0).into());
         let items = c
@@ -685,7 +666,7 @@ pub fn search(p: &SearchParams, u: &AuthUser) -> Result<DocList> {
                 Ok(d)
             })?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(DocList { total, amount_total, items })
+        Ok(DocList { total, items })
     })?)
 }
 
@@ -704,9 +685,6 @@ pub struct DocPatch {
     pub tags: Option<Vec<i64>>,
     pub add_tags: Option<Vec<i64>>,
     pub remove_tags: Option<Vec<i64>>,
-    #[serde(default, deserialize_with = "dbl")]
-    #[schema(value_type = Option<i64>)]
-    pub asn: Option<Option<i64>>,
     /// Replaces the custom fields
     pub custom: Option<Value>,
     pub content: Option<String>,
@@ -719,14 +697,6 @@ pub struct DocPatch {
     #[serde(default, deserialize_with = "dbl")]
     #[schema(value_type = Option<i64>)]
     pub folder_id: Option<Option<i64>>,
-    /// Expiry date (YYYY-MM-DD); null clears it
-    #[serde(default, deserialize_with = "dbl")]
-    #[schema(value_type = Option<String>)]
-    pub expires: Option<Option<String>>,
-    /// Total amount; null clears it
-    #[serde(default, deserialize_with = "dbl")]
-    #[schema(value_type = Option<f64>)]
-    pub amount: Option<Option<f64>>,
 }
 
 fn apply_patch(c: &Connection, id: i64, p: &DocPatch) -> rusqlite::Result<()> {
@@ -738,17 +708,11 @@ fn apply_patch(c: &Connection, id: i64, p: &DocPatch) -> rusqlite::Result<()> {
     if n == 0 {
         return Err(rusqlite::Error::QueryReturnedNoRows);
     }
-    for (col, v) in [("correspondent_id", p.correspondent_id), ("doctype_id", p.doctype_id), ("asn", p.asn), ("folder_id", p.folder_id)] {
+    for (col, v) in [("correspondent_id", p.correspondent_id), ("doctype_id", p.doctype_id), ("folder_id", p.folder_id)] {
         if let Some(v) = v {
             // Lo que el usuario decide a mano deja sin efecto la sugerencia para ese campo.
             c.execute(&format!("UPDATE documents SET {col}=?, suggest=json_remove(suggest, '$.{col}') WHERE id=?"), params![v, id])?;
         }
-    }
-    if let Some(v) = &p.expires {
-        c.execute("UPDATE documents SET expires=? WHERE id=?", params![v, id])?;
-    }
-    if let Some(v) = p.amount {
-        c.execute("UPDATE documents SET amount=? WHERE id=?", params![v, id])?;
     }
     if let Some(s) = &p.summary {
         c.execute("UPDATE documents SET summary=? WHERE id=?", params![s, id])?;
@@ -769,9 +733,6 @@ fn check_patch(p: &DocPatch) -> Result<()> {
     if p.folder_id.flatten().is_some_and(|f| !folder_exists(f)) {
         return Err(Error::Bad("that folder does not exist".into()));
     }
-    if p.expires.as_ref().and_then(|e| e.as_deref()).is_some_and(|e| !valid_date(e)) {
-        return Err(Error::Bad("expires must be YYYY-MM-DD".into()));
-    }
     match &p.created {
         Some(d) if !valid_date(d) => Err(Error::Bad("created must be YYYY-MM-DD".into())),
         _ => Ok(()),
@@ -791,7 +752,7 @@ pub fn update_doc(id: i64, p: &DocPatch) -> Result<Document> {
 #[derive(Serialize, Deserialize, ToSchema, Clone, Default)]
 pub struct Titles {
     /// e.g. `{correspondent} · {type} · {monthname} {year}`. Tokens: {correspondent} {type} {folder} {person}
-    /// {date} {year} {month} {monthname} {day} {amount} {title} {file}
+    /// {date} {year} {month} {monthname} {day} {title} {file}
     pub template: String,
     /// Apply it by itself when a document leaves the inbox
     pub auto: bool,
@@ -836,7 +797,6 @@ pub fn render_title(d: &Document, t: &Titles) -> Option<String> {
             "month" => m.into(),
             "day" => day.into(),
             "monthname" => mi.map(|i| MONTHS[if t.lang.starts_with("es") { 1 } else if t.lang.starts_with("zh") { 2 } else { 0 }][i].to_string()).unwrap_or_default(),
-            "amount" => d.amount.map(|a| format!("{a:.2}")).unwrap_or_default(),
             "title" => d.title.clone(),
             "file" => stem.clone(),
             _ => return None,
@@ -1148,8 +1108,6 @@ pub struct Stats {
     pub queued: i64,
     /// Failed ingest jobs still waiting to be reviewed
     pub failed: i64,
-    /// Documents that have expired or expire within the next 60 days
-    pub expiring: i64,
     pub version: &'static str,
 }
 
@@ -1162,8 +1120,7 @@ pub fn stats(u: &AuthUser) -> Result<Stats> {
                     (SELECT count(DISTINCT t.doc_id) FROM document_tags t JOIN labels l ON l.id=t.tag_id JOIN documents d ON d.id=t.doc_id WHERE l.is_inbox AND d.deleted_at IS NULL AND {v}),
                     (SELECT count(*) FROM documents d WHERE d.deleted_at IS NOT NULL AND {v}),
                     (SELECT coalesce(sum(pages),0) FROM documents d WHERE {v}), (SELECT coalesce(sum(size),0) FROM documents d WHERE {v}),
-                    (SELECT count(*) FROM jobs WHERE status IN ('queued','running')), (SELECT count(*) FROM jobs WHERE status='failed'),
-                    (SELECT count(*) FROM documents d WHERE d.deleted_at IS NULL AND d.expires <= date('now','localtime','+60 days') AND {v})"
+                    (SELECT count(*) FROM jobs WHERE status IN ('queued','running')), (SELECT count(*) FROM jobs WHERE status='failed')"
             ),
             [],
             |r| {
@@ -1175,31 +1132,10 @@ pub fn stats(u: &AuthUser) -> Result<Stats> {
                     bytes: r.get(4)?,
                     queued: r.get(5)?,
                     failed: r.get(6)?,
-                    expiring: r.get(7)?,
                     version: env!("CARGO_PKG_VERSION"),
                 })
             },
         )
-    })?)
-}
-
-/// Documentos visibles con fecha de vencimiento: (id, título, vence, días que faltan). Con `days`, solo
-/// los que vencen exactamente dentro de esos días (0 = hoy).
-pub fn due(u: &AuthUser, days: Option<&[i64]>) -> Result<Vec<(i64, String, String, i64)>> {
-    let filter = match days {
-        Some([]) => return Ok(vec![]),
-        Some(d) => format!("AND left IN ({})", d.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
-        None => String::new(),
-    };
-    Ok(db::with(|c| {
-        c.prepare(&format!(
-            "SELECT id, title, expires, left FROM (SELECT d.id, d.title, d.expires,
-               CAST(julianday(d.expires) - julianday(date('now','localtime')) AS INTEGER) AS left
-             FROM documents d WHERE d.expires IS NOT NULL AND d.deleted_at IS NULL AND {}) WHERE 1 {filter} ORDER BY expires",
-            visible(u)
-        ))?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-        .collect()
     })?)
 }
 
@@ -1297,18 +1233,18 @@ mod tests {
 mod title_tests {
     use super::*;
 
-    fn doc(created: &str, amount: Option<f64>) -> Document {
-        Document { created: created.into(), amount, title: "IMG_4821".into(), original_name: "IMG_4821.jpg".into(), ..Default::default() }
+    fn doc(created: &str) -> Document {
+        Document { created: created.into(), title: "IMG_4821".into(), original_name: "IMG_4821.jpg".into(), ..Default::default() }
     }
 
     #[test]
     fn missing_parts_and_their_separators_disappear() {
         let t = |tpl: &str| Titles { template: tpl.into(), auto: true, lang: "es".into() };
         // sin corresponsal ni tipo (no hay base de datos en esta prueba): solo queda la fecha
-        assert_eq!(render_title(&doc("2026-11-12", None), &t("{correspondent} · {type} · {monthname} {year}")).as_deref(), Some("Nov 2026"));
-        assert_eq!(render_title(&doc("2026-01-05", Some(450.0)), &t("Recibo {amount} - {date}")).as_deref(), Some("Recibo 450.00 - 2026-01-05"));
-        assert_eq!(render_title(&doc("2026-08-05", None), &t("{type}")), None);
-        assert_eq!(render_title(&doc("2026-08-05", None), &t("{file} ({year})")).as_deref(), Some("IMG_4821 (2026)"));
-        assert_eq!(render_title(&doc("2026-08-05", None), &t("{unknown} {month}")).as_deref(), Some("{unknown} 08"));
+        assert_eq!(render_title(&doc("2026-11-12"), &t("{correspondent} · {type} · {monthname} {year}")).as_deref(), Some("Nov 2026"));
+        assert_eq!(render_title(&doc("2026-01-05"), &t("Recibo {date}")).as_deref(), Some("Recibo 2026-01-05"));
+        assert_eq!(render_title(&doc("2026-08-05"), &t("{type}")), None);
+        assert_eq!(render_title(&doc("2026-08-05"), &t("{file} ({year})")).as_deref(), Some("IMG_4821 (2026)"));
+        assert_eq!(render_title(&doc("2026-08-05"), &t("{unknown} {month}")).as_deref(), Some("{unknown} 08"));
     }
 }

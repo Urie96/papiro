@@ -792,7 +792,6 @@ fn new_version(j: &Claimed, doc: i64, path: &Path, sha: &str, filename: &str, ex
     .map_err(store::Error::from)?;
     let _ = fs::remove_dir_all(&stage);
     // La versión nueva puede traer otra fecha de vencimiento o importe: se vuelven a buscar.
-    let _ = db::with(|c| c.execute("UPDATE documents SET expires=NULL WHERE id=? AND expires < date('now','localtime')", [doc]));
     if let Err(e) = crate::suggest::analyze(doc, false) {
         eprintln!("analysis of document {doc}: {e}");
     }

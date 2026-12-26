@@ -85,24 +85,20 @@ export function Consent() {
 // ───────────── notificaciones push ─────────────
 const b64key = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
 async function currentSub() { if (!pushReady()) return null; const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription(); }
-async function enablePush(folders, reminders = true) {
+async function enablePush(folders) {
   if (await Notification.requestPermission() !== 'granted') throw new Error(t('Notifications are blocked for Papiro in this browser’s settings.'));
   const reg = await navigator.serviceWorker.ready, { public_key } = await api('/push');
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(public_key) });
-  await api('/push/subscriptions', { json: { ...sub.toJSON(), folders, lang: LANG, reminders } });
+  await api('/push/subscriptions', { json: { ...sub.toJSON(), folders, lang: LANG } });
 }
 export function Notifications() {
-  const [st, setSt] = useState(null), [busy, setBusy] = useState(false), [reach, setReach] = useState(null), [rem, setRem] = useState(true), [cal, setCal] = useState(null), s = useStore();
+  const [st, setSt] = useState(null), [busy, setBusy] = useState(false), [reach, setReach] = useState(null), s = useStore();
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent), installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  const load = async () => { const sub = await currentSub().catch(() => null); const r = await api('/push' + (sub ? '?endpoint=' + encodeURIComponent(sub.endpoint) : '')); setSt(r); setReach(r.folders ?? null); setRem(r.reminders); };
+  const load = async () => { const sub = await currentSub().catch(() => null); const r = await api('/push' + (sub ? '?endpoint=' + encodeURIComponent(sub.endpoint) : '')); setSt(r); setReach(r.folders ?? null); };
   useEffect(() => { load(); }, []);
   const run = (f, msg) => async () => { setBusy(true); await attempt(f(), msg); setBusy(false); load(); };
-  const on = run(() => enablePush(reach, rem), t('Notifications turned on'));
-  const testDue = run(() => api('/push/test?reminders=true', { method: 'POST' }).then((r) => r.devices || Promise.reject(new Error(t('Nothing is due today, tomorrow, in 7 or in 30 days')))), t('Reminder sent'));
-  const newCal = run(async () => { const r = await api('/calendar', { method: 'POST' }); setCal(r.url); }, null);
-  const offCal = run(async () => { await api('/calendar', { method: 'DELETE' }); setCal(null); }, t('Calendar link revoked'));
-  const copyCal = async () => { try { await navigator.clipboard.writeText(cal); toast(t('Link copied')); } catch { toast(cal, 'warn', 9000); } };
+  const on = run(() => enablePush(reach), t('Notifications turned on'));
   const off = run(async () => { const sub = await currentSub(); if (sub) { await api('/push/unsubscribe', { json: { endpoint: sub.endpoint } }); await sub.unsubscribe(); } }, t('Notifications turned off'));
   const test = run(() => api('/push/test', { method: 'POST' }).then((r) => r.devices || Promise.reject(new Error(t('No device has notifications on yet')))), t('Test sent: it should arrive in a few seconds'));
   return html`<h2>${t('Notifications')}</h2><p>${t('Get a notification when a new document arrives: by email, in the watched folder, from an AI agent, the API or another person. Not for what you upload yourself from here.')}</p>
@@ -114,17 +110,8 @@ export function Notifications() {
         ${st.subscribed ? html`<button class="btn" disabled=${busy} onClick=${off}>${t('Turn off')}</button>` : html`<button class="btn primary" disabled=${busy || (reach !== null && !reach.length)} onClick=${on}>${busy ? html`<span class="spinner" />` : null}${t('Turn on')}</button>`}</div>
       <h5 class="sub-h">${t('About which documents')}</h5>
       <${Reach} folders=${s.folders} value=${reach} onChange=${setReach} />
-      <h5 class="sub-h">${t('Due dates')}</h5>
-      <label class=${cls('choice', rem && 'on')}><input type="checkbox" checked=${rem} onChange=${(e) => setRem(e.target.checked)} /><span><b>${t('Daily due-date reminder')}</b>
-        <small>${t('At 9:00, one notification with what is due today, tomorrow, in 7 and in 30 days (IDs, insurance, contracts…).')}</small></span></label>
       <div class="row wrap" style="margin-top:12px">${st.subscribed && html`<button class="btn" disabled=${busy || (reach !== null && !reach.length)} onClick=${on}>${t('Save')}</button>`}
-        <button class="btn ghost" disabled=${busy || !st.devices} onClick=${test}><${Icon} n="bell" />${t('Send a test')}</button>
-        <button class="btn ghost" disabled=${busy || !st.devices} onClick=${testDue}><${Icon} n="clock" />${t('Send today’s reminder')}</button></div>`}
-    <h2 style="margin-top:28px">${t('Calendar')}</h2><p>${t('Subscribe from your phone’s calendar (Apple, Google, Outlook) and every due date shows up there, with an alert 7 days before. It updates by itself.')}</p>
-    ${cal ? html`<div class="code share-url">${cal}</div><div class="row wrap"><a class="btn primary" href=${cal.replace(/^https?:/, 'webcal:')}><${Icon} n="cal" />${t('Add to my calendar')}</a>
-        <button class="btn" onClick=${copyCal}>${t('Copy link')}</button></div><p class="faint" style="margin-top:8px">${t('Keep this link private: it shows your due dates to whoever has it.')}</p>`
-      : html`<div class="row wrap"><button class="btn" disabled=${busy} onClick=${newCal}><${Icon} n="cal" />${st?.calendar ? t('Create a new link (revokes the old one)') : t('Create calendar link')}</button>
-        ${st?.calendar && html`<button class="btn ghost danger" disabled=${busy} onClick=${offCal}>${t('Turn off')}</button>`}</div>`}
+        <button class="btn ghost" disabled=${busy || !st.devices} onClick=${test}><${Icon} n="bell" />${t('Send a test')}</button></div>`}
     <${Upcoming} />`;
 }
 /** Recordatorios pendientes de todos tus documentos. */

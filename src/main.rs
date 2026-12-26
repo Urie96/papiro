@@ -279,7 +279,7 @@ fn main() {
         }
     }
     if applied.contains(&4) {
-        println!("migration: analyzed {} documents (expiry dates, amounts and identifiers)", suggest::backfill());
+        println!("migration: analyzed {} documents (identifiers)", suggest::backfill());
     }
     // Las miniaturas hechas por versiones sin fuentes instaladas podían salir en blanco: se descartan
     // una vez y se regeneran solas la próxima vez que se piden.
@@ -347,7 +347,6 @@ fn maintenance() {
     let (mut last_backup, mut last_verify, mut last_clean) = (soon(hours(c.backup_hours)), soon(hours(c.verify_hours.max(1))), Instant::now());
     loop {
         std::thread::sleep(Duration::from_secs(60));
-        push::reminders_tick();
         push::reminders_due();
         if last_clean.elapsed() > hours(1) {
             last_clean = Instant::now();

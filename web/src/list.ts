@@ -1,7 +1,7 @@
 import { html } from 'htm/preact';
 import { useState, useEffect, useRef, useMemo } from 'preact/hooks';
 import { t, tn } from './i18n';
-import { cls, debounce, fmtDate, fmtMoney, dueLabel } from './utils';
+import { cls, debounce, fmtDate } from './utils';
 import { Icon } from './icons';
 import { S, useStore, store, nav, HOME, here, kids, folderOf, labelOf, openFolder, back, canWrite, touch, suggestions, DND, dropOn, armCarry, newFolder, folderMenu, addDocs, loadDocs } from './core';
 import { Tag, Picker, MenuButton } from './ui';
@@ -34,7 +34,7 @@ function DocRow({ d, i }) {
       ${d.snippet ? html`<div class="snip"><${Snippet} text=${d.snippet} /></div>`
         : html`<div class="sub">${folder && html`<${Icon} n="folder" />`}${[folder?.name, corr?.name, type?.name, d.pages > 1 && tn(d.pages, '{n} page', '{n} pages')].filter(Boolean).join(' · ') || d.original_name}</div>`}
       ${d.tags.length > 0 && html`<div class="tags">${d.tags.map((x) => labelOf('tag', x)).filter(Boolean).sort((a, b) => b.is_person - a.is_person).map((l) => l.is_person ? html`<${Avatar} l=${l} key=${l.id} size=${20} />` : html`<${Tag} l=${l} key=${l.id} />`)}</div>`}
-    </div><div class="date">${fmtDate(d.created)}${d.expires && dueLabel(d.expires) && html`<span class=${`due ${dueLabel(d.expires)[0]}`}>${dueLabel(d.expires)[1]}</span>`}${d.amount != null && html`<span class="amt">${fmtMoney(d.amount)}</span>`}</div></div>`;
+    </div><div class="date">${fmtDate(d.created)}</div></div>`;
 }
 let anchor = 0;
 export function togglePick(id: any, i: number, range?: boolean) {
@@ -71,17 +71,16 @@ export function Main() {
   const more = useRef<any>();
   useEffect(() => { const io = new IntersectionObserver((e) => e[0].isIntersecting && !S().loading && S().docs.length < S().total && loadDocs(true)); more.current && io.observe(more.current); return () => io.disconnect(); });
   const view = currentView();
-  const title = view ? view.name : folder ? folder.name : { inbox: t('Inbox'), all: t('All documents'), trash: t('Trash'), expiring: t('Due dates') }[r.view];
+  const title = view ? view.name : folder ? folder.name : { inbox: t('Inbox'), all: t('All documents'), trash: t('Trash') }[r.view];
   const filtered = r.q || r.tags.length || r.c || r.t || r.from || r.to;
   const browsing = r.view === 'all' && !filtered, tiles = browsing ? kids(r.f) : [];
   const corr = labelOf('correspondent', r.c), type = labelOf('doctype', r.t);
-  const sorts = [['', r.q ? t('Relevance') : r.view === 'expiring' ? t('Due soonest') : t('Newest')], ['created:asc', t('Oldest')], ['added:desc', t('Recently added')], ['title:asc', t('Title A–Z')]];
+  const sorts = [['', r.q ? t('Relevance') : t('Newest')], ['created:asc', t('Oldest')], ['added:desc', t('Recently added')], ['title:asc', t('Title A–Z')]];
   const filter = (key, kind, icon, label, value, onChange, multi?) => html`<span class="rel"><button class="chip" onClick=${() => setPop(pop === key ? null : key)}><${Icon} n=${icon} />${label}</button>
     ${pop === key && html`<${Picker} kind=${kind} multi=${multi} value=${value} onChange=${onChange} onClose=${() => setPop(null)} />`}</span>`;
   const empty = filtered ? ['search', t('Nothing matches your search'), t('Try other words or remove a filter.')]
     : folder ? ['folder', t('This folder is empty'), canWrite() ? t('Anything you upload while here is saved in this folder. You can also move documents from their details.') : t('There are no documents here yet.')]
     : r.view === 'inbox' ? ['inbox', t('Inbox zero'), t('New items you haven’t reviewed yet will show up here.')]
-    : r.view === 'expiring' ? ['clock', t('Nothing due soon'), t('Documents that are overdue or due in the next 60 days show up here.')]
     : r.view === 'trash' ? ['trash', t('The trash is empty'), t('What you delete stays here until you restore it or delete it for good.')]
     : ['upload', t('Your archive is empty'), touch ? t('Tap + to photograph a document or choose files.') : t('Drag your PDFs, photos or Office documents here to get started.')];
   return html`<main class="main">
@@ -114,7 +113,7 @@ export function Main() {
           ${view && html`<${MenuButton} items=${[['trash', t('Delete smart folder'), () => deleteView(view), true]]} title=${t('Options')} right cls="btn icon ghost" />`}
           ${r.view === 'inbox' && s.total > 0 && canWrite() && html`<button class="btn primary sm" onClick=${() => store.set({ review: true })}><${Icon} n="check" />${t('Review')}</button>`}
           ${folder && !view && canWrite() && html`<span class="only-wide"><${MenuButton} items=${folderMenu(folder)} title=${t('Folder options')} right cls="btn icon ghost" /></span>`}</div>
-        <div class="row"><span class="sub grow">${s.amountTotal != null ? tn(s.total, '{n} document · total {amount}', '{n} documents · total {amount}', { amount: fmtMoney(s.amountTotal) }) : tn(s.total, '{n} document', '{n} documents')}</span>
+        <div class="row"><span class="sub grow">${tn(s.total, '{n} document', '{n} documents')}</span>
           <select title=${t('Sort')} value=${r.sort} onChange=${(e) => nav({ sort: e.target.value })}>${sorts.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
           <button class="btn icon ghost sm" title=${t('Change view (V)')} onClick=${toggleGrid}><${Icon} n=${s.grid ? 'rows' : 'grid'} /></button></div></div>
       ${browsing && (tiles.length > 0 || canWrite() || (!r.f && s.views.length > 0)) && html`<div class="folders">

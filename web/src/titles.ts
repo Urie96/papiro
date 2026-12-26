@@ -5,7 +5,7 @@ import { cls, debounce } from './utils';
 import { Icon } from './icons';
 import { api, attempt, store, bulk, restoreField } from './core';
 
-const TOKENS = [['correspondent', 'Correspondent'], ['type', 'Type'], ['person', 'Person'], ['folder', 'Folder'], ['monthname', 'Month'], ['year', 'Year'], ['date', 'Date'], ['amount', 'Amount'], ['title', 'Current title'], ['file', 'File name']];
+const TOKENS = [['correspondent', 'Correspondent'], ['type', 'Type'], ['person', 'Person'], ['folder', 'Folder'], ['monthname', 'Month'], ['year', 'Year'], ['date', 'Date'], ['title', 'Current title'], ['file', 'File name']];
 export function Titles() {
   const [cfg, setCfg] = useState(null), [prev, setPrev] = useState([]), input = useRef<any>();
   useEffect(() => { api('/settings/titles').then((c) => setCfg({ ...c, lang: c.lang || LANG })); }, []);

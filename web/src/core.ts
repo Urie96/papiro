@@ -19,7 +19,7 @@ export const HOME = { doc: null, tags: [], c: null, t: null, q: '', from: '', to
 export const touch = matchMedia('(hover: none)').matches;
 export const store = {
   state: { ready: false, setup: false, user: null, llm: false, labels: { tag: [], correspondent: [], doctype: [] }, folders: [], meta: false, stats: {}, route: parseHash(), docs: [], total: 0,
-    loading: false, amountTotal: null, cur: 0, picked: new Set(), fresh: new Set(), views: [], review: false, scan: false, jobs: [], toasts: [], modal: null, palette: false, grid: localStorage.grid === '1', menu: false, jobsOpen: false,
+    loading: false, cur: 0, picked: new Set(), fresh: new Set(), views: [], review: false, scan: false, jobs: [], toasts: [], modal: null, palette: false, grid: localStorage.grid === '1', menu: false, jobsOpen: false,
     open: new Set(JSON.parse(localStorage.open || '[]')), dialog: null, sheet: null, install: null, online: navigator.onLine } as StoreState,
   subs: new Set(),
   set(patch) { Object.assign(this.state, typeof patch === 'function' ? patch(this.state) : patch); this.subs.forEach((f) => f()); },
@@ -228,7 +228,6 @@ export function queryOf(r) {
   if (r.to) p.set('to', r.to);
   if (r.view === 'inbox') p.set('inbox', 'true');
   if (r.view === 'trash') p.set('trash', 'true');
-  if (r.view === 'expiring') p.set('expiring', 'true');
   if (r.sort) { const [s, o] = r.sort.split(':'); p.set('sort', s); p.set('order', o || 'desc'); }
   return p;
 }
@@ -241,7 +240,7 @@ export async function loadDocs(more?: boolean) {
     if (my !== seq) return;
     // Lo que llega en vivo (otra pestaña, correo, carpeta vigilada, un agente) brilla un momento.
     const known = new Set(docs.map((d) => d.id)), fresh = quietRefresh && docs.length ? new Set(res.items.filter((d) => !known.has(d.id)).map((d) => d.id)) : S().fresh;
-    store.set({ docs: more ? [...docs, ...res.items] : res.items, total: res.total, amountTotal: res.amount_total, loading: false, fresh });
+    store.set({ docs: more ? [...docs, ...res.items] : res.items, total: res.total, loading: false, fresh });
   } catch { if (my === seq) store.set({ loading: false }); }
 }
 let quietRefresh = false;

@@ -37,7 +37,7 @@ export function Sidebar() {
     ${canWrite() && html`<button class="btn primary big only-wide" onClick=${() => pickFiles()} title=${t('Upload documents (U)')}><${Icon} n="upload" />${t('Upload documents')}<kbd>U</kbd></button>`}
     <div class="side-body scroll">
       ${view('inbox', 'inbox', t('Inbox'), s.stats.inbox)}${view('all', 'files', t('All documents'), s.stats.documents)}
-      ${(s.stats.expiring > 0 || r.view === 'expiring') && view('expiring', 'clock', t('Due dates'), s.stats.expiring)}${view('trash', 'trash', t('Trash'), s.stats.trash)}
+      ${view('trash', 'trash', t('Trash'), s.stats.trash)}
       <button class="nav" onClick=${() => store.set({ bundles: 'list', menu: false })}><${Icon} n="files" /><span class="name">${t('Bundles')}</span></button>
       <h4>${t('Folders')}${canWrite() && html`<button title=${t('New folder')} onClick=${() => newFolder()}><${Icon} n="plus" /></button>`}</h4>
       ${roots.map((f) => html`<${FolderNode} f=${f} depth=${0} key=${f.id} />`)}

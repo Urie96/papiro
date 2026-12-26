@@ -1,11 +1,11 @@
 //! Análisis local de un documento. Nada sale del servidor: no hay modelos ni llamadas externas.
 //!
-//! - **Datos por reglas:** vencimiento, importe total, CURP y RFC.
+//! - **Datos por reglas:** CURP y RFC.
 //! - **Sugerencias por parecido:** se buscan, con el índice de búsqueda, los documentos ya archivados
 //!   que comparten las palabras más características de este, y se propone lo que ellos tienen
 //!   (carpeta, tipo, corresponsal, etiquetas). No hay nada que entrenar: cada documento que se
 //!   archiva o se corrige cuenta para el siguiente.
-use crate::{db, ingest, store};
+use crate::{db, store};
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -58,40 +58,6 @@ fn words(text: &str) -> impl Iterator<Item = String> {
 }
 
 // ───────────────────────── datos por reglas ─────────────────────────
-
-/// Fecha de vencimiento (YYYY-MM-DD): la más lejana que aparezca justo después de una palabra como
-/// «vigencia», «vence» o «válido hasta». Si solo hay un año («VIGENCIA 2029»), el 31 de diciembre.
-pub fn expiry(text: &str) -> Option<String> {
-    static KEY: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\b(vigencia|vigente hasta|vence|vencimiento|valid[oa] hasta|validez|caducidad|caduca|expira|expiracion|expiry|expires|expiration|valid until|valid thru|valid through)\b").unwrap()
-    });
-    static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(20\d{2})\b").unwrap());
-    static SEP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s(?:al?|hasta|to|until)\s|\s[-–—]\s").unwrap());
-    let t = norm(&head(text, 30_000));
-    let mut best: Option<String> = None;
-    for m in KEY.find_iter(&t) {
-        let window = head(&t[m.end()..], 80);
-        // «del 01/01/2026 al 31/12/2026»: se mira cada tramo y se toma la fecha más lejana.
-        let date = SEP.split(&window).filter_map(ingest::detect_date).max();
-        let found = date.or_else(|| YEAR.find_iter(&window).filter_map(|y| y.as_str().parse::<u32>().ok()).max().map(|y| format!("{y}-12-31")));
-        if found > best {
-            best = found;
-        }
-    }
-    best
-}
-
-/// Importe total: el mayor número con formato de dinero (signo $ o decimales) que siga a «total».
-pub fn amount(text: &str) -> Option<f64> {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?:^|[^a-z])total(?: a pagar| general| neto| mxn| m\.n\.)?[^0-9\n]{0,24}?(\$)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)").unwrap()
-    });
-    RE.captures_iter(&norm(&head(text, 30_000)))
-        .filter(|c| c.get(1).is_some() || c[2].contains('.'))
-        .filter_map(|c| c[2].replace(',', "").parse::<f64>().ok())
-        .filter(|v| *v > 0.0 && *v < 1e9)
-        .fold(None, |best: Option<f64>, v| Some(best.map_or(v, |b| b.max(v))))
-}
 
 /// CURP y RFC, solo cuando el documento contiene exactamente uno (una factura trae dos RFC y no se adivina cuál).
 pub fn identifiers(text: &str) -> Vec<(&'static str, String)> {
@@ -192,17 +158,11 @@ fn round2(x: f64) -> f64 {
 /// parecidos: lo muy claro se aplica (y queda anotado como aplicado) y lo dudoso queda como sugerencia.
 pub fn analyze(id: i64, similar: bool) -> store::Result<()> {
     db::write(|c| {
-        let (title, content, fields, expires, amt, custom, owner): (String, String, [Option<i64>; 3], Option<String>, Option<f64>, String, Option<i64>) = c.query_row(
-            "SELECT title, content, folder_id, doctype_id, correspondent_id, expires, amount, custom, owner_id FROM documents WHERE id=?",
+        let (title, content, fields, custom, owner): (String, String, [Option<i64>; 3], String, Option<i64>) = c.query_row(
+            "SELECT title, content, folder_id, doctype_id, correspondent_id, custom, owner_id FROM documents WHERE id=?",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, [r.get(2)?, r.get(3)?, r.get(4)?], r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, [r.get(2)?, r.get(3)?, r.get(4)?], r.get(5)?, r.get(6)?)),
         )?;
-        if let Some(d) = expiry(&content).filter(|_| expires.is_none()) {
-            c.execute("UPDATE documents SET expires=? WHERE id=?", params![d, id])?;
-        }
-        if let Some(a) = amount(&content).filter(|_| amt.is_none()) {
-            c.execute("UPDATE documents SET amount=? WHERE id=?", params![a, id])?;
-        }
         let mut fields_json: Value = serde_json::from_str(&custom).unwrap_or(json!({}));
         let before = fields_json.to_string();
         for (k, v) in identifiers(&content) {
@@ -294,24 +254,6 @@ pub fn backfill() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn vencimientos() {
-        assert_eq!(expiry("CREDENCIAL PARA VOTAR\nVIGENCIA 2019 - 2029").as_deref(), Some("2029-12-31"));
-        assert_eq!(expiry("Póliza 123. Vigencia: del 01/02/2026 al 31/01/2027. Prima total").as_deref(), Some("2027-01-31"));
-        assert_eq!(expiry("Válido hasta el 5 de marzo de 2030").as_deref(), Some("2030-03-05"));
-        assert_eq!(expiry("Fecha de vencimiento 2028-07-15\nOtra cosa. Vence 01/01/2027").as_deref(), Some("2028-07-15"));
-        assert_eq!(expiry("Manual de usuario. Fabricado en 2024. Convence a cualquiera"), None);
-    }
-
-    #[test]
-    fn importes() {
-        assert_eq!(amount("Subtotal $1,000.00\nIVA $160.00\nTOTAL $1,160.00"), Some(1160.0));
-        assert_eq!(amount("Total a pagar: 845.50 MXN"), Some(845.5));
-        assert_eq!(amount("TOTAL MXN $ 2,345"), Some(2345.0));
-        assert_eq!(amount("Subtotal 900.00"), None);
-        assert_eq!(amount("Total de páginas 12. Total 5 piezas"), None);
-    }
 
     #[test]
     fn identificadores() {

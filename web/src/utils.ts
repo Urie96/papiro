@@ -1,16 +1,11 @@
 import { useEffect } from 'preact/hooks';
-import { t, tn, LOCALE } from './i18n';
+import { LOCALE } from './i18n';
 
 export const fmtDate = (d: any) => d ? new Date(d.length === 10 ? d + 'T12:00' : d.replace(' ', 'T') + 'Z').toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 export const fmtSize = (b: number) => b > 1e6 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
 export const cls = (...a: any[]) => a.filter(Boolean).join(' ');
 // The currency is unknown: a plain number with 2 decimals.
 export const fmtMoney = (n: number) => n.toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** «Vencido», «Vence en 12 días»… o null si falta más de 60 días. */
-export function dueLabel(d: string) {
-  const n = Math.round((new Date(d + 'T12:00').getTime() - new Date(new Date().toDateString() + ' 12:00').getTime()) / 864e5);
-  return n < 0 ? ['bad', t('Overdue')] : n === 0 ? ['bad', t('Due today')] : n <= 60 ? ['warn', tn(n, 'Due in {n} day', 'Due in {n} days')] : null;
-}
 /** Esc cierra la hoja o el menú que está encima (y nada más). */
 export function useEsc(onClose: () => void) {
   useEffect(() => { const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }; addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true); }, []);
