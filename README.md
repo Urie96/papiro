@@ -66,7 +66,7 @@ Same machine, same documents, one app at a time. Every number has a script and r
 
 Long-press the app icon for shortcuts (Android, desktop): scan, upload to the last folder, review the inbox, search. The icon shows how many documents are waiting in the inbox.
 
-The interface speaks **English and Spanish** and picks yours from the browser (switch it in Settings → Account). More languages are a small, welcome PR: every string lives in one dictionary at the top of `web/app.js`.
+The interface speaks **English, Spanish and Simplified Chinese** and picks yours from the browser (switch it in Settings → Account). More languages are a small, welcome PR: every string lives in one dictionary at the top of `web/src/i18n.ts`.
 
 ## Quick start
 
@@ -281,7 +281,7 @@ src/push.rs     Web Push notifications (VAPID, RFC 8291 encryption) and daily du
 src/public.rs   pages that open without signing in: share links, shared bundles (.zip) and the calendar feed
 src/import.rs   Paperless-ngx importer
 src/backup.rs   backup, restore and export
-web/            UI: Preact + htm, no build step, embedded in the binary
+web/            UI: Vite + Preact + TypeScript (htm templates), embedded in the binary
 ```
 
 A PDF goes through `pdftotext` for any existing text; only pages without text are rasterized at their native resolution and sent to `tesseract`; `qpdf` overlays the invisible text layer on your original PDF without recompressing its images; then a thumbnail. Images go straight to Tesseract. Office documents are read natively.
@@ -289,8 +289,10 @@ A PDF goes through `pdftotext` for any existing text; only pages without text ar
 ## Development
 
 ```bash
+npm ci && npm run build          # build the UI into web/dist
 cargo test                       # unit tests
-PAPIRO_WEB_DIR=web cargo run     # serve the UI from disk: edit web/ and reload
+cargo run                        # serve the UI on :8000
+npm run dev                      # Vite dev server on :5173 (proxies /api to :8000)
 ```
 
 Needs `tesseract`, poppler-utils (`pdftotext`, `pdftoppm`, `pdfinfo`, `pdfimages`) and `qpdf` on the `PATH`; the Docker image has them. Benchmarks and their scripts are in [`bench/`](bench/). See [CONTRIBUTING.md](CONTRIBUTING.md).

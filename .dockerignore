@@ -4,3 +4,5 @@ data
 bench
 docs
 consume
+node_modules
+web/dist

@@ -1,5 +1,5 @@
-// Papiro live demo: the real UI (web/app.js) running against an in-browser fake of the API.
-// Loaded as a classic script before app.js. Everything lives in memory: reload to reset.
+// Papiro live demo: the real UI (built from web/src/) running against an in-browser fake of the API.
+// Loaded as a classic script before the app bundle. Everything lives in memory: reload to reset.
 (() => {
   const realFetch = window.fetch.bind(window);
   const dataP = realFetch('/demo/data.json').then((r) => r.json());

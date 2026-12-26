@@ -12,11 +12,11 @@ def put(src, dst):
 # landing
 (OUT / 'index.html').write_text((SITE / 'index.html').read_text().replace('%SITE%', URL).replace('%VERSION%', VERSION))
 for f in ('logo.svg', 'chart-footprint.svg', 'chart-speed.svg', 'desktop.jpg', 'mobile.jpg'): put(ROOT / 'docs/img' / f, f'img/{f}')
-put(ROOT / 'web/og.png', 'img/og.png')
+put(ROOT / 'web/public/assets/og.png', 'img/og.png')
 for f in (SITE / 'fonts').glob('*.woff2'): put(f, f'fonts/{f.name}')
 # the app, as shipped in the binary
-for f in ('app.js', 'app.css', 'preact.js', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'): put(ROOT / 'web' / f, f'assets/{f}')
-page = (ROOT / 'web/index.html').read_text().replace('%ORIGIN%', URL)
+for f in ('app.js', 'app.css', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'): put(ROOT / 'web/dist/assets' / f, f'assets/{f}')
+page = (ROOT / 'web/dist/index.html').read_text().replace('%ORIGIN%', URL)
 page = re.sub(r'<link rel="manifest"[^>]*>\n?', '', page).replace('<title>Papiro</title>', '<title>Papiro live demo</title>')
 banner = ('<style>.demo-bar{position:fixed;inset:0 0 auto 0;height:30px;z-index:200;display:flex;align-items:center;justify-content:center;gap:10px;'
           'background:#cba6f7;color:#1e1e2e;font:600 13px/1 system-ui,sans-serif}.demo-bar a{color:inherit}'

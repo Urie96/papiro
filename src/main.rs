@@ -152,19 +152,18 @@ pub fn random_hex(bytes: usize) -> String {
 
 // ───────────────────────── interfaz web embebida ─────────────────────────
 
-const ASSETS: [(&str, &str, &[u8]); 12] = [
-    ("index.html", "text/html; charset=utf-8", include_bytes!("../web/index.html")),
-    ("app.js", "text/javascript; charset=utf-8", include_bytes!("../web/app.js")),
-    ("app.css", "text/css; charset=utf-8", include_bytes!("../web/app.css")),
-    ("preact.js", "text/javascript; charset=utf-8", include_bytes!("../web/preact.js")),
-    ("sw.js", "text/javascript; charset=utf-8", include_bytes!("../web/sw.js")),
-    ("manifest.webmanifest", "application/manifest+json", include_bytes!("../web/manifest.webmanifest")),
-    ("icon.svg", "image/svg+xml", include_bytes!("../web/icon.svg")),
-    ("icon-192.png", "image/png", include_bytes!("../web/icon-192.png")),
-    ("icon-512.png", "image/png", include_bytes!("../web/icon-512.png")),
-    ("icon-maskable.png", "image/png", include_bytes!("../web/icon-maskable.png")),
-    ("apple-touch-icon.png", "image/png", include_bytes!("../web/apple-touch-icon.png")),
-    ("og.png", "image/png", include_bytes!("../web/og.png")),
+const ASSETS: [(&str, &str, &[u8]); 11] = [
+    ("index.html", "text/html; charset=utf-8", include_bytes!("../web/dist/index.html")),
+    ("app.js", "text/javascript; charset=utf-8", include_bytes!("../web/dist/assets/app.js")),
+    ("app.css", "text/css; charset=utf-8", include_bytes!("../web/dist/assets/app.css")),
+    ("sw.js", "text/javascript; charset=utf-8", include_bytes!("../web/dist/sw.js")),
+    ("manifest.webmanifest", "application/manifest+json", include_bytes!("../web/dist/manifest.webmanifest")),
+    ("icon.svg", "image/svg+xml", include_bytes!("../web/dist/assets/icon.svg")),
+    ("icon-192.png", "image/png", include_bytes!("../web/dist/assets/icon-192.png")),
+    ("icon-512.png", "image/png", include_bytes!("../web/dist/assets/icon-512.png")),
+    ("icon-maskable.png", "image/png", include_bytes!("../web/dist/assets/icon-maskable.png")),
+    ("apple-touch-icon.png", "image/png", include_bytes!("../web/dist/assets/apple-touch-icon.png")),
+    ("og.png", "image/png", include_bytes!("../web/dist/assets/og.png")),
 ];
 
 /// Link previews need absolute URLs: `%ORIGIN%` in index.html becomes this server's public origin.

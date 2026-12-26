@@ -1,10 +1,13 @@
 # syntax=docker/dockerfile:1
 FROM docker.io/library/rust:1-alpine AS build
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev nodejs npm
 WORKDIR /src
+COPY package.json package-lock.json tsconfig.json vite.config.ts ./
+RUN npm ci --no-audit --no-fund
+COPY web web
+RUN npm run build
 COPY Cargo.toml Cargo.lock ./
 COPY src src
-COPY web web
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked && cp target/release/papiro /papiro

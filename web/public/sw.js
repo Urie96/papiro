@@ -1,8 +1,8 @@
 // Service worker de Papiro: deja la app instalable, abre la interfaz sin conexión, recibe
 // archivos compartidos desde otras apps y muestra las notificaciones push. Nunca guarda documentos
 // ni respuestas de la API.
-const SHELL = 'papiro-shell-v3', SHARE = 'papiro-share', OFFLINE = 'papiro-offline';
-const FILES = ['/', '/assets/app.js', '/assets/app.css', '/assets/preact.js', '/assets/icon.svg'];
+const SHELL = 'papiro-shell-v4', SHARE = 'papiro-share', OFFLINE = 'papiro-offline';
+const FILES = ['/', '/assets/app.js', '/assets/app.css', '/assets/icon.svg'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
