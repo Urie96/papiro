@@ -39,21 +39,43 @@ if [ -n "${PAPIRO_OCR_THREADS:-}" ]; then
   args+=(-j "$PAPIRO_OCR_THREADS")
 fi
 tmp=""
-cleanup() { [ -n "$tmp" ] && rm -f "$tmp"; }
+cleanup() {
+  if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+  return 0
+}
 trap cleanup EXIT
 
 if [ "$(head -c 5 "$src")" != "%PDF-" ]; then
   args+=(--image-dpi "${PAPIRO_OCR_DPI:-300}")
-  # OCRmyPDF rejects images with an alpha channel: flatten transparency onto white first.
+  # Normalize images before OCRmyPDF/img2pdf sees them:
+  #   * alpha channel: OCRmyPDF rejects it, so flatten onto white.
+  #   * MPO (Multi-Picture Object): phone cameras append a secondary JPEG
+  #     (depth/preview) and img2pdf turns every frame into its own PDF page.
+  #     Keep only the primary frame so one image yields one page.
   if command -v magick >/dev/null 2>&1; then
     channels="$(magick identify -format '%[channels]' "$src" 2>/dev/null | head -1 || true)"
+    has_alpha=false
     case "$channels" in
-      *a*)
-        tmp="$(mktemp --suffix=.png)"
-        magick "$src" -background white -alpha remove -alpha off "$tmp"
-        src="$tmp"
-        ;;
+      *a*) has_alpha=true ;;
     esac
+    is_mpo=false
+    if command -v exiftool >/dev/null 2>&1; then
+      n="$(exiftool -s3 -MPF:NumberOfImages "$src" 2>/dev/null || true)"
+      if [ -n "$n" ] && [ "$n" -gt 1 ] 2>/dev/null; then
+        is_mpo=true
+      fi
+    elif LC_ALL=C grep -aq $'MPF\x00' "$src" 2>/dev/null; then
+      is_mpo=true
+    fi
+    if [ "$has_alpha" = true ] || [ "$is_mpo" = true ]; then
+      tmp="$(mktemp --suffix=.png)"
+      if [ "$has_alpha" = true ]; then
+        magick "$src[0]" -background white -alpha remove -alpha off "$tmp"
+      else
+        magick "$src[0]" "$tmp"
+      fi
+      src="$tmp"
+    fi
   fi
 fi
 args+=("$@")
