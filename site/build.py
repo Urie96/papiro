@@ -19,7 +19,7 @@ for f in ('app.js', 'app.css', 'preact.js', 'icon.svg', 'icon-192.png', 'icon-51
 page = (ROOT / 'web/index.html').read_text().replace('%ORIGIN%', URL)
 page = re.sub(r'<link rel="manifest"[^>]*>\n?', '', page).replace('<title>Papiro</title>', '<title>Papiro live demo</title>')
 banner = ('<style>.demo-bar{position:fixed;inset:0 0 auto 0;height:30px;z-index:200;display:flex;align-items:center;justify-content:center;gap:10px;'
-          'background:#ea580c;color:#1a0d04;font:600 13px/1 system-ui,sans-serif}.demo-bar a{color:inherit}'
+          'background:#cba6f7;color:#1e1e2e;font:600 13px/1 system-ui,sans-serif}.demo-bar a{color:inherit}'
           '.shell{margin-top:30px;height:calc(100dvh - 30px)!important}.side{top:30px!important}.offline{display:none}</style>')
 bar = '<div class="demo-bar"><a href="/">Papiro</a> live demo · read-only · <a href="https://github.com/elpablazo/papiro">Run your own →</a></div>'
 page = page.replace('</head>', banner + '\n<script src="/demo/demo.js"></script>\n</head>').replace('<div id="app"></div>', bar + '\n<div id="app"></div>')

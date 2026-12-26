@@ -41,14 +41,14 @@ fn private_headers(mut r: Response) -> Response {
     r
 }
 
-const STYLE: &str = "body{margin:0;font:15px/1.5 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f6f3ee;color:#1d1a17}
-@media (prefers-color-scheme:dark){body{background:#12100e;color:#f3efe9}.card,header{background:#1b1917!important;border-color:#2d2925!important}.muted{color:#aaa39a!important}}
-header{position:sticky;top:0;display:flex;gap:12px;align-items:center;padding:12px 16px;background:#fffdfa;border-bottom:1px solid #e8e2d8}
-h1{font-size:17px;margin:0;line-height:1.25;overflow-wrap:anywhere}.muted{color:#6b645b;font-size:13px}.grow{flex:1;min-width:0}
-a.btn{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:11px;background:#c2410c;color:#fff;font-weight:600;text-decoration:none;white-space:nowrap}
+const STYLE: &str = "body{margin:0;font:15px/1.5 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#e6e9ef;color:#4c4f69}
+@media (prefers-color-scheme:dark){body{background:#11111b;color:#cdd6f4}.card,header{background:#181825!important;border-color:#313244!important}.muted{color:#a6adc8!important}}
+header{position:sticky;top:0;display:flex;gap:12px;align-items:center;padding:12px 16px;background:#eff1f5;border-bottom:1px solid #ccd0da}
+h1{font-size:17px;margin:0;line-height:1.25;overflow-wrap:anywhere}.muted{color:#5c5f77;font-size:13px}.grow{flex:1;min-width:0}
+a.btn{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:11px;background:#8839ef;color:#fff;font-weight:600;text-decoration:none;white-space:nowrap}
 main{display:grid;gap:14px;justify-items:center;padding:16px}.list{width:min(100%,640px);padding:6px 14px;text-align:left}
-.row{display:flex;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid #e8e2d8}.row:last-child{border:0}.row b{overflow-wrap:anywhere}a.btn.ghost{background:none;color:inherit;border:1px solid #d9d2c5}img{width:min(100%,900px);height:auto;background:#fff;border-radius:6px;box-shadow:0 1px 3px rgb(0 0 0/.18),0 10px 30px rgb(0 0 0/.12)}
-.card{background:#fffdfa;border:1px solid #e8e2d8;border-radius:18px;padding:28px 24px;max-width:420px;text-align:center}
+.row{display:flex;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid #ccd0da}.row:last-child{border:0}.row b{overflow-wrap:anywhere}a.btn.ghost{background:none;color:inherit;border:1px solid #bcc0cc}img{width:min(100%,900px);height:auto;background:#fff;border-radius:6px;box-shadow:0 1px 3px rgb(0 0 0/.18),0 10px 30px rgb(0 0 0/.12)}
+.card{background:#eff1f5;border:1px solid #ccd0da;border-radius:18px;padding:28px 24px;max-width:420px;text-align:center}
 footer{text-align:center;padding:10px 16px 28px}";
 
 fn shell(title: &str, body: &str) -> Response {

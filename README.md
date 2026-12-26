@@ -15,7 +15,7 @@
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-f2b660">
   <a href="https://github.com/elpablazo/papiro/pkgs/container/papiro"><img alt="Docker image" src="https://img.shields.io/badge/ghcr.io-elpablazo%2Fpapiro-7aa7e8"></a>
   <img alt="amd64 and arm64" src="https://img.shields.io/badge/arch-amd64%20%7C%20arm64-b5ad9f">
-  <img alt="English and Spanish" src="https://img.shields.io/badge/UI-English%20%7C%20Espa%C3%B1ol-ea580c">
+  <img alt="English and Spanish" src="https://img.shields.io/badge/UI-English%20%7C%20Espa%C3%B1ol-8839ef">
 </p>
 
 <p align="center">
