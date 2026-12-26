@@ -4,7 +4,7 @@ import { t, tn } from './i18n';
 import { cls, debounce, fmtDate } from './utils';
 import { Icon } from './icons';
 import { S, useStore, store, nav, HOME, here, kids, folderOf, labelOf, openFolder, back, canWrite, touch, suggestions, DND, dropOn, armCarry, newFolder, folderMenu, addDocs, loadDocs } from './core';
-import { Tag, Picker, MenuButton } from './ui';
+import { Tag, Picker, MenuButton, Layer, usePop } from './ui';
 import { Avatar, PeopleChips } from './people';
 import { currentView, saveView, deleteView, ViewCard } from './smart-views';
 
@@ -60,6 +60,14 @@ function Crumbs({ f }) {
     ${chain.slice(0, -1).map((x) => html`<${Icon} n="chev" /><button onClick=${() => nav({ f: x.id, doc: null })} ...${dropOn(x.id)}>${x.name}</button>`)}<${Icon} n="chev" /></div>`;
 }
 
+/** Un solo botón de fecha: abre los dos campos (desde / hasta) en un desplegable. */
+function DateRangePicker({ from, to, onChange, onClose }) {
+  const ref = usePop(onClose);
+  return html`<${Layer}><div class="pop-scrim" /><div class="pop date-pop" ref=${ref} onClick=${(e) => e.stopPropagation()}>
+    <label class="date-row" onPointerDown=${openDatePicker}><span>${t('From')}</span><input type="date" value=${from} onChange=${(e) => onChange({ from: e.target.value })} /></label>
+    <label class="date-row" onPointerDown=${openDatePicker}><span>${t('To')}</span><input type="date" value=${to} onChange=${(e) => onChange({ to: e.target.value })} /></label>
+  </div><//>`;
+}
 export function Main() {
   const s = useStore(), r = s.route, input = useRef<any>(), [pop, setPop] = useState(null), folder = here();
   const setQ = useMemo(() => debounce((q) => nav({ q, doc: S().route.doc }, true), 110), []);
@@ -98,8 +106,8 @@ export function Main() {
         ${filter('tag', 'tag', 'tag', t('Tag'), r.tags, (tags) => nav({ tags }), true)}
         ${filter('c', 'correspondent', 'user', t('Correspondent'), r.c, (c) => nav({ c }))}
         ${filter('t', 'doctype', 'type', t('Type'), r.t, (x) => nav({ t: x }))}
-        <label class=${cls('chip', r.from && 'on')} onPointerDown=${openDatePicker}>${t('From')}<input type="date" value=${r.from} onChange=${(e) => nav({ from: e.target.value })} /></label>
-        <label class=${cls('chip', r.to && 'on')} onPointerDown=${openDatePicker}>${t('To')}<input type="date" value=${r.to} onChange=${(e) => nav({ to: e.target.value })} /></label>
+        <span class="rel"><button class=${cls('chip', (r.from || r.to) && 'on')} onClick=${() => setPop(pop === 'date' ? null : 'date')}><${Icon} n="cal" />${t('Date')}</button>
+          ${pop === 'date' && html`<${DateRangePicker} from=${r.from} to=${r.to} onChange=${(v) => nav(v)} onClose=${() => setPop(null)} />`}</span>
         ${filtered && !view && html`<button class="btn ghost sm" onClick=${saveView}><${Icon} n="spark" />${t('Save search')}</button>`}
         ${filtered && html`<button class="btn ghost sm" onClick=${() => { input.current.value = ''; nav({ q: '', tags: [], c: null, t: null, from: '', to: '' }); }}>${t('Clear')}</button>`}
       </div>
