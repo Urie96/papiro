@@ -177,6 +177,99 @@ pub fn login(username: &str, password: &str, ip: &str) -> Result<AuthUser, ApiEr
     }
 }
 
+/// Inicia sesión con una identidad OIDC. Busca por `sub`, luego por nombre de usuario y, si
+/// `auto_register` está activo, crea la cuenta. El rol se sincroniza con `admin_group`/`default_role`
+/// sin dejar nunca la instalación sin administrador.
+#[allow(clippy::too_many_arguments)]
+pub fn oidc_login(
+    sub: &str,
+    username: &str,
+    email: Option<&str>,
+    groups: &[String],
+    admin_group: &str,
+    default_role: &str,
+    auto_register: bool,
+    ip: &str,
+) -> Result<AuthUser, ApiError> {
+    let sub = sub.trim();
+    if sub.is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "the SSO provider did not return a subject".into()));
+    }
+    let desired = if groups.iter().any(|g| g == admin_group) {
+        "admin"
+    } else if ROLES.contains(&default_role) {
+        default_role
+    } else {
+        "viewer"
+    };
+    let uname: String = username.trim().chars().take(80).collect();
+    let email = email.map(str::trim).filter(|e| !e.is_empty());
+
+    let existing = db::with(|c| {
+        c.query_row("SELECT id, username, role FROM users WHERE oidc_sub=?", [sub], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()
+    })
+    .map_err(store::Error::from)?;
+
+    let (id, name, current_role) = if let Some(row) = existing {
+        row
+    } else {
+        let by_name: Option<(i64, String, String, Option<String>)> = if uname.is_empty() {
+            None
+        } else {
+            db::with(|c| {
+                c.query_row("SELECT id, username, role, oidc_sub FROM users WHERE username=?", [&uname], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })
+                .optional()
+            })
+            .map_err(store::Error::from)?
+        };
+        if let Some((id, name, role, linked)) = by_name {
+            if linked.as_deref().is_some_and(|s| s != sub) {
+                return Err(ApiError(StatusCode::CONFLICT, "that username is already linked to another SSO identity".into()));
+            }
+            db::with(|c| c.execute("UPDATE users SET oidc_sub=?, email=COALESCE(?, email) WHERE id=?", params![sub, email, id]))
+                .map_err(store::Error::from)?;
+            (id, name, role)
+        } else if auto_register {
+            if user_count() == 0 {
+                return Err(ApiError(StatusCode::CONFLICT, "create the administrator account first".into()));
+            }
+            if uname.is_empty() {
+                return Err(ApiError(StatusCode::BAD_REQUEST, "the SSO provider did not return a username".into()));
+            }
+            let id = db::write(|c| {
+                c.execute(
+                    "INSERT INTO users(username, password_hash, is_admin, role, oidc_sub, email) VALUES(?,?,?,?,?,?)",
+                    params![uname, "!oidc", desired == "admin", desired, sub, email],
+                )?;
+                Ok(c.last_insert_rowid())
+            })
+            .map_err(store::Error::from)?;
+            (id, uname, desired.to_string())
+        } else {
+            return Err(ApiError(StatusCode::FORBIDDEN, "no Papiro account is linked to this SSO identity".into()));
+        }
+    };
+
+    let mut role = desired.to_string();
+    if current_role == "admin" && role != "admin" {
+        let admins: i64 = db::with(|c| c.query_row("SELECT count(*) FROM users WHERE role='admin'", [], |r| r.get(0)))
+            .map_err(store::Error::from)?;
+        if admins <= 1 {
+            role = "admin".into();
+        }
+    }
+    if role != current_role || email.is_some() {
+        db::with(|c| c.execute("UPDATE users SET role=?, is_admin=?, email=COALESCE(?, email) WHERE id=?", params![role, role == "admin", email, id]))
+            .map_err(store::Error::from)?;
+    }
+    let mut user = AuthUser::new(id, name, role);
+    user.ip = ip.to_string();
+    Ok(user)
+}
+
 /// Crea una sesión de 30 días y devuelve la cabecera Set-Cookie.
 pub fn new_session(user_id: i64, https: bool) -> Result<String, store::Error> {
     let token = random_hex(32);

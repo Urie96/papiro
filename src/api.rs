@@ -889,12 +889,22 @@ async fn test_webhook(_a: Admin, Path(id): Path<i64>) -> Res<Json<WebhookTest>> 
 // ───────────────────────── cuenta ─────────────────────────
 
 #[derive(Serialize, ToSchema)]
+struct OidcStatus {
+    /// Display name of the identity provider (PAPIRO_OIDC_NAME)
+    name: String,
+    /// Start the OIDC login flow (redirects to the identity provider)
+    login_url: String,
+}
+
+#[derive(Serialize, ToSchema)]
 struct AuthStatus {
     /// There are no users yet: the administrator must be created with `POST /api/auth/setup`
     setup_required: bool,
     user: Option<AuthUser>,
     /// An LLM is configured (enables "Classify with AI")
     llm: bool,
+    /// Present when single sign-on is configured (PAPIRO_OIDC_ISSUER / CLIENT_ID / CLIENT_SECRET)
+    oidc: Option<OidcStatus>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -912,7 +922,8 @@ fn is_https(h: &HeaderMap) -> bool {
 async fn auth_status(req: Request) -> Json<AuthStatus> {
     use axum::extract::FromRequestParts;
     let user = AuthUser::from_request_parts(&mut req.into_parts().0, &()).await.ok();
-    Json(AuthStatus { setup_required: auth::user_count() == 0, llm: user.is_some() && cfg().llm.is_some(), user })
+    let oidc = cfg().oidc.as_ref().map(|o| OidcStatus { name: o.name.clone(), login_url: "/api/auth/oidc/login".into() });
+    Json(AuthStatus { setup_required: auth::user_count() == 0, llm: user.is_some() && cfg().llm.is_some(), oidc, user })
 }
 
 fn session_response(user: AuthUser, headers: &HeaderMap) -> Res<Response> {

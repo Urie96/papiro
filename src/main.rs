@@ -9,6 +9,7 @@ mod llm;
 mod mail;
 mod mcp;
 mod oauth;
+mod oidc;
 mod public;
 mod push;
 mod store;
@@ -39,6 +40,18 @@ pub struct Llm {
     pub auto: bool,
 }
 
+#[derive(Clone)]
+pub struct Oidc {
+    pub issuer: String,
+    pub client_id: String,
+    pub client_secret: String,
+    pub scopes: String,
+    pub auto_register: bool,
+    pub default_role: String,
+    pub admin_group: String,
+    pub name: String,
+}
+
 pub struct Imap {
     pub host: String,
     pub port: u16,
@@ -61,6 +74,7 @@ pub struct Config {
     pub max_upload: usize,
     pub gotenberg: Option<String>,
     pub llm: Option<Llm>,
+    pub oidc: Option<Oidc>,
     pub imap: Option<Imap>,
     pub webhook_private: bool,
     /// Respaldo automático a esta carpeta (otro volumen o disco)
@@ -108,6 +122,27 @@ pub fn cfg() -> &'static Config {
                     provider,
                 }
             }),
+            oidc: {
+                let secret = env("OIDC_CLIENT_SECRET").or_else(|| {
+                    env("OIDC_CLIENT_SECRET_FILE")
+                        .and_then(|p| std::fs::read_to_string(p).ok())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                });
+                match (env("OIDC_ISSUER"), env("OIDC_CLIENT_ID"), secret) {
+                    (Some(issuer), Some(client_id), Some(client_secret)) => Some(Oidc {
+                        issuer: issuer.trim_end_matches('/').to_string(),
+                        client_id,
+                        client_secret,
+                        scopes: env("OIDC_SCOPES").unwrap_or_else(|| "openid profile email groups".into()),
+                        auto_register: env_or("OIDC_AUTO_REGISTER", true),
+                        default_role: env("OIDC_DEFAULT_ROLE").unwrap_or_else(|| "viewer".into()),
+                        admin_group: env("OIDC_ADMIN_GROUP").unwrap_or_else(|| "admin".into()),
+                        name: env("OIDC_NAME").unwrap_or_else(|| "SSO".into()),
+                    }),
+                    _ => None,
+                }
+            },
             imap: env("IMAP_HOST").map(|host| Imap {
                 host,
                 port: env_or("IMAP_PORT", 993),
@@ -239,6 +274,7 @@ fn app() -> Router {
         .route("/api/health", get(health))
         .route("/mcp", post(mcp::handle).get(mcp::probe))
         .merge(oauth::router())
+        .merge(oidc::router())
         .merge(public::router())
         .fallback(asset)
         .layer(DefaultBodyLimit::max(cfg().max_upload))

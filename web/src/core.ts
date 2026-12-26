@@ -275,7 +275,7 @@ export async function boot() {
   // Sin conexión (o con el servidor caído) la app instalada abre igual y lo dice, en vez de quedarse cargando.
   const st = await api('/auth/status', { quiet: true }).catch(() => null);
   if (!st) return store.set({ ready: true, down: true });
-  store.set({ ready: true, down: false, setup: st.setup_required, user: st.user, llm: st.llm });
+  store.set({ ready: true, down: false, setup: st.setup_required, user: st.user, llm: st.llm, oidc: st.oidc });
   if (st.user && !CONSENT) start();
 }
 let es;

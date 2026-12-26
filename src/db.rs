@@ -107,7 +107,10 @@ const SCHEMA: &str = r#"
 CREATE TABLE users(
   id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE, password_hash TEXT NOT NULL,
   is_admin INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT (datetime('now')),
-  role TEXT NOT NULL DEFAULT 'editor');
+  role TEXT NOT NULL DEFAULT 'editor', oidc_sub TEXT, email TEXT);
+CREATE UNIQUE INDEX users_oidc_sub ON users(oidc_sub) WHERE oidc_sub IS NOT NULL;
+CREATE TABLE oidc_states(
+  state_hash TEXT PRIMARY KEY, verifier TEXT NOT NULL, nonce TEXT NOT NULL, expires TEXT NOT NULL);
 CREATE TABLE sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires TEXT NOT NULL);
 CREATE TABLE oauth_clients(

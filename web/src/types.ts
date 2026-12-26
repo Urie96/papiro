@@ -18,7 +18,7 @@ export interface Job { id: number; filename: string; status: string; error?: str
 export interface SavedView { id: number; name: string; query: string; route: string; count: number; }
 export interface Stats { inbox?: number; documents?: number; trash?: number; failed?: number; [key: string]: number | undefined; }
 export interface StoreState {
-  ready: boolean; setup: boolean; down?: boolean; user: User | null; llm: boolean;
+  ready: boolean; setup: boolean; down?: boolean; user: User | null; llm: boolean; oidc?: { name: string; login_url: string } | null;
   labels: { tag: Label[]; correspondent: Label[]; doctype: Label[] }; folders: Folder[];
   meta: boolean; stats: Stats; route: Route; docs: Doc[]; total: number; loading: boolean;
   cur: number; picked: Set<number>; fresh: Set<number>;

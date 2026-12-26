@@ -1238,6 +1238,7 @@ dependencies = [
  "mailparse",
  "p256",
  "regex",
+ "ring",
  "rusqlite",
  "rustls",
  "serde",
