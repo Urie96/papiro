@@ -253,18 +253,28 @@ pub fn document_created(doc_id: i64, uploader: Option<i64>, source: &str) {
             continue;
         }
         let es = lang.starts_with("es");
-        let via = match (source, es) {
-            ("mail", true) => Some("llegó por correo"),
-            ("mail", false) => Some("arrived by email"),
-            ("consume", true) => Some("desde la carpeta vigilada"),
-            ("consume", false) => Some("from the watched folder"),
-            ("mcp", true) => Some("lo subió un agente (MCP)"),
-            ("mcp", false) => Some("added by an AI agent (MCP)"),
-            _ => None,
+        let zh = lang.starts_with("zh");
+        let via = if zh {
+            match source {
+                "mail" => Some("通过邮件到达"),
+                "consume" => Some("来自监控文件夹"),
+                "mcp" => Some("由 AI 代理 (MCP) 添加"),
+                _ => None,
+            }
+        } else {
+            match (source, es) {
+                ("mail", true) => Some("llegó por correo"),
+                ("mail", false) => Some("arrived by email"),
+                ("consume", true) => Some("desde la carpeta vigilada"),
+                ("consume", false) => Some("from the watched folder"),
+                ("mcp", true) => Some("lo subió un agente (MCP)"),
+                ("mcp", false) => Some("added by an AI agent (MCP)"),
+                _ => None,
+            }
         };
         let body = [Some(d.title.clone()), path.clone(), via.map(String::from)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
         let payload = json!({
-            "title": if es { "Nuevo documento en Papiro" } else { "New document in Papiro" },
+            "title": if es { "Nuevo documento en Papiro" } else if zh { "Papiro 新文档" } else { "New document in Papiro" },
             "body": body, "url": format!("/#/?doc={doc_id}"), "tag": format!("doc-{doc_id}"), "doc": doc_id,
             "badge": store::stats(&u).map(|s| s.inbox).unwrap_or(0),
         });
@@ -277,9 +287,10 @@ pub fn test(user_id: i64) -> usize {
     let list = subs("s.user_id=?", user_id);
     for (id, _, _, _, endpoint, p256dh, _, auth, lang) in &list {
         let es = lang.starts_with("es");
+        let zh = lang.starts_with("zh");
         let payload = json!({
             "title": "Papiro",
-            "body": if es { "Las notificaciones funcionan en este dispositivo ✓" } else { "Notifications work on this device ✓" },
+            "body": if es { "Las notificaciones funcionan en este dispositivo ✓" } else if zh { "此设备上的通知正常工作 ✓" } else { "Notifications work on this device ✓" },
             "url": "/", "tag": format!("test-{}", random_hex(3)),
         });
         enqueue(*id, endpoint.clone(), p256dh.clone(), auth.clone(), payload, None);
@@ -325,8 +336,9 @@ pub fn reminders_due() {
         .unwrap_or_default();
         for (sid, endpoint, p256dh, auth, lang) in devices {
             let es = lang.starts_with("es");
+            let zh = lang.starts_with("zh");
             let body = if note.is_empty() { d.title.clone() } else { format!("{} · {note}", d.title) };
-            let payload = json!({"title": if es { "⏰ Recordatorio" } else { "⏰ Reminder" }, "body": body, "url": format!("/#/?doc={doc}"), "tag": format!("remind-{rid}"), "badge": badge});
+            let payload = json!({"title": if es { "⏰ Recordatorio" } else if zh { "⏰ 提醒" } else { "⏰ Reminder" }, "body": body, "url": format!("/#/?doc={doc}"), "tag": format!("remind-{rid}"), "badge": badge});
             enqueue(sid, endpoint, p256dh, auth, payload, None);
         }
     }
@@ -355,23 +367,36 @@ pub fn send_reminders(today: &str, only_user: Option<i64>) -> usize {
         .unwrap_or_default();
         for (sid, endpoint, p256dh, auth, lang) in devices {
             let es = lang.starts_with("es");
-            let when = |d: i64| match (d, es) {
-                (0, true) => "hoy".to_string(),
-                (0, false) => "today".to_string(),
-                (1, true) => "mañana".to_string(),
-                (1, false) => "tomorrow".to_string(),
-                (n, true) => format!("en {n} días"),
-                (n, false) => format!("in {n} days"),
+            let zh = lang.starts_with("zh");
+            let when = |d: i64| if zh {
+                match d {
+                    0 => "今天".to_string(),
+                    1 => "明天".to_string(),
+                    n => format!("{n} 天后"),
+                }
+            } else {
+                match (d, es) {
+                    (0, true) => "hoy".to_string(),
+                    (0, false) => "today".to_string(),
+                    (1, true) => "mañana".to_string(),
+                    (1, false) => "tomorrow".to_string(),
+                    (n, true) => format!("en {n} días"),
+                    (n, false) => format!("in {n} days"),
+                }
             };
             let mut lines: Vec<String> = due.iter().take(3).map(|(_, t, _, d)| format!("{t} ({})", when(*d))).collect();
             if due.len() > 3 {
-                lines.push(if es { format!("y {} más", due.len() - 3) } else { format!("and {} more", due.len() - 3) });
+                lines.push(if es { format!("y {} más", due.len() - 3) } else if zh { format!("还有 {} 项", due.len() - 3) } else { format!("and {} more", due.len() - 3) });
             }
-            let title = match (due.len(), es) {
-                (1, true) => "1 documento vence pronto".to_string(),
-                (n, true) => format!("{n} documentos vencen pronto"),
-                (1, false) => "1 document is due soon".to_string(),
-                (n, false) => format!("{n} documents are due soon"),
+            let title = if zh {
+                if due.len() == 1 { "1 个文档即将到期".to_string() } else { format!("{} 个文档即将到期", due.len()) }
+            } else {
+                match (due.len(), es) {
+                    (1, true) => "1 documento vence pronto".to_string(),
+                    (n, true) => format!("{n} documentos vencen pronto"),
+                    (1, false) => "1 document is due soon".to_string(),
+                    (n, false) => format!("{n} documents are due soon"),
+                }
             };
             let url = if due.len() == 1 { format!("/#/?doc={}", due[0].0) } else { "/#/?view=expiring".into() };
             enqueue(sid, endpoint, p256dh, auth, json!({"title": title, "body": lines.join(" · "), "url": url, "tag": format!("due-{today}")}), Some(format!("due{}", today.replace('-', ""))));

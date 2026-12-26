@@ -795,7 +795,7 @@ pub struct Titles {
     pub template: String,
     /// Apply it by itself when a document leaves the inbox
     pub auto: bool,
-    /// Language of {monthname}: en | es
+    /// Language of {monthname}: en | es | zh
     pub lang: String,
 }
 
@@ -806,9 +806,10 @@ pub fn set_titles(t: &Titles) {
     meta_set("titles", &serde_json::to_string(t).unwrap_or_default());
 }
 
-const MONTHS: [[&str; 12]; 2] = [
+const MONTHS: [[&str; 12]; 3] = [
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"],
+    ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"],
 ];
 
 /// El título que daría la plantilla. Un dato que falta se omite junto con el separador que lo precede.
@@ -834,7 +835,7 @@ pub fn render_title(d: &Document, t: &Titles) -> Option<String> {
             "year" => y.into(),
             "month" => m.into(),
             "day" => day.into(),
-            "monthname" => mi.map(|i| MONTHS[usize::from(t.lang.starts_with("es"))][i].to_string()).unwrap_or_default(),
+            "monthname" => mi.map(|i| MONTHS[if t.lang.starts_with("es") { 1 } else if t.lang.starts_with("zh") { 2 } else { 0 }][i].to_string()).unwrap_or_default(),
             "amount" => d.amount.map(|a| format!("{a:.2}")).unwrap_or_default(),
             "title" => d.title.clone(),
             "file" => stem.clone(),

@@ -136,7 +136,9 @@ fn safe(s: &str) -> String {
 
 /// Escribe el .zip de un expediente: un archivo por requisito cumplido, numerado y con el nombre del
 /// requisito, más (para su dueño) una lista con lo que falta. PDF e imágenes ya vienen comprimidos: se guardan tal cual.
-pub fn write_zip(name: &str, items: &[(i64, String, Option<store::Document>)], es: bool, with_missing: bool, dest: &std::path::Path) -> Result<(), String> {
+pub fn write_zip(name: &str, items: &[(i64, String, Option<store::Document>)], lang: &str, with_missing: bool, dest: &std::path::Path) -> Result<(), String> {
+    let es = lang.starts_with("es");
+    let zh = lang.starts_with("zh");
     use std::io::Write;
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
     let e = |x: &dyn std::fmt::Display| x.to_string();
@@ -156,12 +158,12 @@ pub fn write_zip(name: &str, items: &[(i64, String, Option<store::Document>)], e
                 std::io::copy(&mut src, &mut z).map_err(|x| e(&x))?;
                 list.push_str(&format!("[x] {label}  ->  {file}\n"));
             }
-            None if with_missing => list.push_str(&format!("[ ] {label}  ({})\n", if es { "falta" } else { "missing" })),
+            None if with_missing => list.push_str(&format!("[ ] {label}  ({})\n", if es { "falta" } else if zh { "缺少" } else { "missing" })),
             None => {}
         }
     }
     if with_missing {
-        z.start_file(if es { "00 - Lista.txt" } else { "00 - Checklist.txt" }, SimpleFileOptions::default()).map_err(|x| e(&x))?;
+        z.start_file(if es { "00 - Lista.txt" } else if zh { "00 - 清单.txt" } else { "00 - Checklist.txt" }, SimpleFileOptions::default()).map_err(|x| e(&x))?;
         z.write_all(list.as_bytes()).map_err(|x| e(&x))?;
     }
     z.finish().map_err(|x| e(&x))?.sync_all().map_err(|x| e(&x))?;
@@ -234,7 +236,7 @@ async fn bundle_doc(Path((token, doc)): Path<(String, i64)>, Query(q): Query<Fil
 async fn bundle_zip(Path(token): Path<String>, req: Request) -> Response {
     let Some((b, owner, _)) = bundle_share(&token) else { return gone() };
     let items = api::bundle_items(&owner, b).unwrap_or_default();
-    match api::zip_response(bundle_name(b), items, false, false, req).await {
+    match api::zip_response(bundle_name(b), items, "en", false, req).await {
         Ok(r) => private_headers(r),
         Err(e) => e.into_response(),
     }

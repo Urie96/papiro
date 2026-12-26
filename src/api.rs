@@ -1824,7 +1824,7 @@ async fn delete_bundle_item(u: AuthUser, Path(item): Path<i64>) -> Res<Json<Bund
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct ZipQuery {
-    /// Language of the checklist file inside: en | es
+    /// Language of the checklist file inside: en | es | zh
     lang: Option<String>,
 }
 
@@ -1837,14 +1837,15 @@ struct ZipQuery {
 async fn bundle_zip(u: AuthUser, Path(id): Path<i64>, Query(q): Query<ZipQuery>, req: Request) -> Res<Response> {
     let name = own_bundle(&u, id)?;
     let items = bundle_items(&u, id)?;
-    zip_response(name, items, q.lang.unwrap_or_default().starts_with("es"), true, req).await
+    zip_response(name, items, &q.lang.unwrap_or_default(), true, req).await
 }
 
 /// Arma el .zip en un archivo temporal y lo envía por partes (no ocupa RAM aunque pese cientos de MB).
-pub(crate) async fn zip_response(name: String, items: Vec<(i64, String, Option<Document>)>, es: bool, with_missing: bool, req: Request) -> Res<Response> {
+pub(crate) async fn zip_response(name: String, items: Vec<(i64, String, Option<Document>)>, lang: &str, with_missing: bool, req: Request) -> Res<Response> {
+    let lang = lang.to_string();
     let path = cfg().data.join("tmp").join(format!("zip-{}.zip", random_hex(8)));
     let (n, p) = (name.clone(), path.clone());
-    tokio::task::spawn_blocking(move || crate::public::write_zip(&n, &items, es, with_missing, &p)).await.map_err(bad)?.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    tokio::task::spawn_blocking(move || crate::public::write_zip(&n, &items, &lang, with_missing, &p)).await.map_err(bad)?.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let ascii: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._- ".contains(c) { c } else { '_' }).collect();
     let res = serve_file(path.clone(), "application/zip", Some(format!("attachment; filename=\"{}.zip\"", ascii.trim())), req).await;
     // El archivo ya está abierto por la respuesta: se puede borrar del disco (se libera al terminar el envío).
