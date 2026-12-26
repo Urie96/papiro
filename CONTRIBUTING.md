@@ -7,8 +7,6 @@ Issues and pull requests are welcome. A few things keep Papiro what it is:
 - **Schema changes** go in a new entry in `MIGRATIONS` (`src/db.rs`). Never edit a migration that has shipped.
 - **Measure, don't guess.** Performance claims in the README come from `bench/`. If you change them, include the numbers and how you got them.
 
-The website and live demo live in [`site/`](site/): `python3 site/build.py` builds them into `site/dist` (the demo is the real `web/` UI with a fake API in `site/demo.js`).
-
 The UI is Vite + Preact + TypeScript, with htm templates, in `web/src/`. It builds into `web/dist/`, which is embedded into the binary.
 
 ```bash
