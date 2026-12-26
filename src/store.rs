@@ -1188,21 +1188,6 @@ pub fn verify(deep: bool) -> VerifyReport {
     report
 }
 
-/// Correcciones de datos tras migrar a la versión 2 del esquema: las versiones anteriores guardaban
-/// el original como `original.<ext>`, pero la aplicación lo lee como `original`.
-pub fn repair_layout() -> usize {
-    let rows: Vec<(i64, String)> = db::with(|c| c.prepare("SELECT id, ext FROM documents")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()).unwrap_or_default();
-    let mut fixed = 0;
-    for (id, ext) in rows {
-        let dir = doc_dir(id);
-        let (old, new) = (dir.join(format!("original.{ext}")), dir.join("original"));
-        if !ext.is_empty() && old.is_file() && !new.exists() && std::fs::rename(&old, &new).is_ok() {
-            fixed += 1;
-        }
-    }
-    fixed
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

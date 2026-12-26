@@ -245,12 +245,6 @@ pub fn resolve(id: i64, accept: bool, only: Option<&[String]>) -> store::Result<
     Ok(())
 }
 
-/// Aplica las reglas a todos los documentos (al actualizar desde una versión sin análisis, o tras importar).
-pub fn backfill() -> usize {
-    let ids: Vec<i64> = db::with(|c| c.prepare("SELECT id FROM documents")?.query_map([], |r| r.get(0))?.collect()).unwrap_or_default();
-    ids.iter().filter(|id| analyze(**id, false).is_ok()).count()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -271,16 +271,7 @@ fn main() {
     for d in ["docs", "tmp"] {
         std::fs::create_dir_all(c.data.join(d)).unwrap_or_else(|e| fail(&format!("cannot create {}: {e}", c.data.join(d).display())));
     }
-    let applied = db::init(c.data.join("papiro.db")).unwrap_or_else(|e| fail(&format!("cannot open the database: {e}")));
-    if applied.contains(&2) {
-        let fixed = store::repair_layout();
-        if fixed > 0 {
-            println!("migration: renamed {fixed} originals so they can be opened and downloaded");
-        }
-    }
-    if applied.contains(&4) {
-        println!("migration: analyzed {} documents (identifiers)", suggest::backfill());
-    }
+    db::init(c.data.join("papiro.db")).unwrap_or_else(|e| fail(&format!("cannot open the database: {e}")));
     // Las miniaturas hechas por versiones sin fuentes instaladas podían salir en blanco: se descartan
     // una vez y se regeneran solas la próxima vez que se piden.
     if store::meta_get("thumbs").as_deref() != Some("2") {

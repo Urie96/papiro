@@ -1,4 +1,4 @@
-//! SQLite: una conexión por hilo en modo WAL (muchos lectores, un escritor) y migraciones versionadas.
+//! SQLite: una conexión por hilo en modo WAL (muchos lectores, un escritor) y esquema único.
 use rusqlite::Connection;
 use std::{
     cell::RefCell,
@@ -80,67 +80,76 @@ pub fn snapshot(dest: &std::path::Path) -> rusqlite::Result<()> {
     with(|c| c.execute("VACUUM INTO ?", [dest.to_string_lossy()]).map(|_| ()))
 }
 
-/// Abre la base y aplica las migraciones pendientes. Devuelve las versiones aplicadas en este arranque.
-/// Antes de migrar una base existente guarda una copia `papiro.db.antes-de-vN`.
-pub fn init(path: PathBuf) -> Result<Vec<i64>, String> {
-    DB_PATH.set(path.clone()).ok();
+/// Applies pending schema migrations. There is only the baseline v1 (the current schema); future
+/// schema changes should be appended as v2, v3, ... to `MIGRATIONS`.
+pub fn init(path: PathBuf) -> Result<(), String> {
+    DB_PATH.set(path).ok();
     let e = |e: rusqlite::Error| e.to_string();
+    let version: i64 = with(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).map_err(e)?;
     let latest = MIGRATIONS.last().map(|m| m.0).unwrap_or(0);
-    let mut version: i64 = with(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).map_err(e)?;
-    // Las bases creadas antes de que existieran las migraciones ya tienen el esquema 1.
-    let legacy: bool = with(|c| c.query_row("SELECT count(*) FROM sqlite_master WHERE name='documents'", [], |r| r.get(0))).map_err(e)?;
-    if version == 0 && legacy {
-        version = 1;
-        with(|c| c.execute_batch("PRAGMA user_version=1")).map_err(e)?;
-    }
+    let has_tables: bool = with(|c| c.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='users'", [], |r| r.get::<_, i64>(0)))
+        .map_err(e)? > 0;
+    let version = if version == 0 && has_tables { latest } else { version };
     if version > latest {
-        return Err(format!("the database belongs to a newer version of Papiro (schema {version}; this binary knows up to {latest}). Update Papiro; nothing was changed."));
+        println!("database: schema {version} is newer than this binary (baseline {latest}); using as-is");
+        return Ok(());
     }
-    if version > 0 && version < latest {
-        let backup = path.with_file_name(format!("papiro.db.antes-de-v{latest}"));
-        snapshot(&backup).map_err(|x| format!("could not back up the database before migrating: {x}"))?;
-        println!("migration: database backed up to {}", backup.display());
-    }
-    let mut applied = vec![];
     for (n, sql) in MIGRATIONS.iter().filter(|m| m.0 > version) {
-        write(|c| c.execute_batch(&format!("{sql}\nPRAGMA user_version={n};"))).map_err(|x| format!("migration {n} failed (none of it was applied): {x}"))?;
+        write(|c| c.execute_batch(&format!("{sql}\nPRAGMA user_version={n};"))).map_err(|x| format!("migration {n} failed: {x}"))?;
         println!("migration: schema updated to version {n}");
-        applied.push(*n);
     }
-    Ok(applied)
+    Ok(())
 }
 
-/// Cada entrada se aplica una sola vez, en orden y dentro de una transacción. Nunca se edita una
-/// migración ya publicada: los cambios de esquema se añaden como una entrada nueva.
-const MIGRATIONS: &[(i64, &str)] = &[(1, V1), (2, V2), (3, V3), (4, V4), (5, V5), (6, V6), (7, V7), (8, V8), (9, V9)];
+const MIGRATIONS: &[(i64, &str)] = &[(1, SCHEMA)];
 
-const V1: &str = r#"
+const SCHEMA: &str = r#"
 CREATE TABLE users(
   id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE, password_hash TEXT NOT NULL,
-  is_admin INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT (datetime('now')));
+  is_admin INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT (datetime('now')),
+  role TEXT NOT NULL DEFAULT 'editor');
 CREATE TABLE sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires TEXT NOT NULL);
+CREATE TABLE oauth_clients(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE oauth_grants(
+  id INTEGER PRIMARY KEY, client_id TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, read_only INTEGER NOT NULL DEFAULT 1,
+  folders TEXT, refresh_hash TEXT UNIQUE, refresh_expires TEXT,
+  created TEXT NOT NULL DEFAULT (datetime('now')), last_used TEXT);
 CREATE TABLE api_tokens(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL,
-  token_hash TEXT UNIQUE NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')), last_used TEXT);
--- Etiquetas, corresponsales y tipos comparten forma: kind = tag | correspondent | doctype
+  token_hash TEXT UNIQUE NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')), last_used TEXT,
+  read_only INTEGER NOT NULL DEFAULT 0, expires TEXT, folders TEXT,
+  grant_id INTEGER REFERENCES oauth_grants(id) ON DELETE CASCADE);
+CREATE TABLE oauth_codes(
+  code_hash TEXT PRIMARY KEY, grant_id INTEGER NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
+  redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, expires TEXT NOT NULL);
+-- Tags, correspondents and document types share one table: kind = tag | correspondent | doctype
 CREATE TABLE labels(
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, color TEXT NOT NULL DEFAULT '#64748b',
   is_inbox INTEGER NOT NULL DEFAULT 0, parent_id INTEGER REFERENCES labels(id) ON DELETE SET NULL,
   match TEXT NOT NULL DEFAULT '', algo TEXT NOT NULL DEFAULT 'none', insensitive INTEGER NOT NULL DEFAULT 1,
-  UNIQUE(kind, name));
+  is_person INTEGER NOT NULL DEFAULT 0, UNIQUE(kind, name));
+CREATE TABLE folders(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE,
+  parent_id INTEGER REFERENCES folders(id) ON DELETE CASCADE, created TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE UNIQUE INDEX folders_name ON folders(coalesce(parent_id, 0), name);
 CREATE TABLE documents(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL DEFAULT '',
   created TEXT NOT NULL, added TEXT NOT NULL DEFAULT (datetime('now')), modified TEXT NOT NULL DEFAULT (datetime('now')),
   correspondent_id INTEGER REFERENCES labels(id) ON DELETE SET NULL,
   doctype_id INTEGER REFERENCES labels(id) ON DELETE SET NULL,
-  asn INTEGER UNIQUE, original_name TEXT NOT NULL, mime TEXT NOT NULL, ext TEXT NOT NULL,
+  original_name TEXT NOT NULL, mime TEXT NOT NULL, ext TEXT NOT NULL,
   size INTEGER NOT NULL, pages INTEGER NOT NULL DEFAULT 0, sha256 TEXT UNIQUE NOT NULL,
   has_archive INTEGER NOT NULL DEFAULT 0, has_thumb INTEGER NOT NULL DEFAULT 0,
-  summary TEXT, custom TEXT NOT NULL DEFAULT '{}', deleted_at TEXT);
+  summary TEXT, custom TEXT NOT NULL DEFAULT '{}', deleted_at TEXT,
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL, is_private INTEGER NOT NULL DEFAULT 0,
+  folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL, suggest TEXT NOT NULL DEFAULT '{}');
 CREATE INDEX documents_created ON documents(created);
 CREATE INDEX documents_corr ON documents(correspondent_id);
 CREATE INDEX documents_type ON documents(doctype_id);
+CREATE INDEX documents_folder ON documents(folder_id);
 CREATE TABLE document_tags(
   doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   tag_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
@@ -152,33 +161,12 @@ CREATE TABLE notes(
 CREATE TABLE jobs(
   id INTEGER PRIMARY KEY, path TEXT NOT NULL, filename TEXT NOT NULL, source TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued', error TEXT, doc_id INTEGER, meta TEXT NOT NULL DEFAULT '{}',
-  created TEXT NOT NULL DEFAULT (datetime('now')), started TEXT, finished TEXT);
+  created TEXT NOT NULL DEFAULT (datetime('now')), started TEXT, finished TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0, user_id INTEGER);
 CREATE INDEX jobs_status ON jobs(status);
 CREATE TABLE webhooks(
   id INTEGER PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL DEFAULT '*', secret TEXT NOT NULL DEFAULT '',
   last_status TEXT, last_at TEXT);
-CREATE VIRTUAL TABLE docs_fts USING fts5(
-  title, content, content='documents', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
-CREATE TRIGGER docs_ai AFTER INSERT ON documents BEGIN
-  INSERT INTO docs_fts(rowid, title, content) VALUES (new.id, new.title, new.content); END;
-CREATE TRIGGER docs_ad AFTER DELETE ON documents BEGIN
-  INSERT INTO docs_fts(docs_fts, rowid, title, content) VALUES ('delete', old.id, old.title, old.content); END;
-CREATE TRIGGER docs_au AFTER UPDATE OF title, content ON documents BEGIN
-  INSERT INTO docs_fts(docs_fts, rowid, title, content) VALUES ('delete', old.id, old.title, old.content);
-  INSERT INTO docs_fts(rowid, title, content) VALUES (new.id, new.title, new.content); END;
-"#;
-
-// v2: roles, documentos privados, tokens de solo lectura y con caducidad, auditoría,
-// cola persistente de webhooks, reintentos de trabajos.
-const V2: &str = r#"
-ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'editor';   -- admin | editor | viewer
-UPDATE users SET role='admin' WHERE is_admin=1;
-ALTER TABLE api_tokens ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE api_tokens ADD COLUMN expires TEXT;
-ALTER TABLE documents ADD COLUMN owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
-ALTER TABLE documents ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE jobs ADD COLUMN user_id INTEGER;
 CREATE TABLE audit(
   id INTEGER PRIMARY KEY, at TEXT NOT NULL DEFAULT (datetime('now')), user_id INTEGER, username TEXT NOT NULL DEFAULT '',
   action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '');
@@ -187,52 +175,6 @@ CREATE TABLE outbox(
   id INTEGER PRIMARY KEY, hook_id INTEGER NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE, body TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0, next_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
-"#;
-
-// v3: carpetas anidadas. Un documento está en una carpeta o en ninguna.
-const V3: &str = r#"
-CREATE TABLE folders(
-  id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE,
-  parent_id INTEGER REFERENCES folders(id) ON DELETE CASCADE, created TEXT NOT NULL DEFAULT (datetime('now')));
-CREATE UNIQUE INDEX folders_name ON folders(coalesce(parent_id, 0), name);
-ALTER TABLE documents ADD COLUMN folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL;
-CREATE INDEX documents_folder ON documents(folder_id);
-"#;
-
-// v4: análisis local. Vencimiento, importe y sugerencias por documento; vocabulario del índice de
-// búsqueda (cuántos documentos contienen cada palabra) para encontrar documentos parecidos.
-const V4: &str = r#"
-ALTER TABLE documents ADD COLUMN expires TEXT;
-ALTER TABLE documents ADD COLUMN amount REAL;
-ALTER TABLE documents ADD COLUMN suggest TEXT NOT NULL DEFAULT '{}';
-CREATE INDEX documents_expires ON documents(expires) WHERE expires IS NOT NULL;
-CREATE VIRTUAL TABLE docs_vocab USING fts5vocab(docs_fts, 'row');
-"#;
-
-// v5: inicio de sesión OAuth 2.1 para clientes MCP (registro dinámico, códigos con PKCE y permisos
-// concedidos), tokens limitados a ciertas carpetas y suscripciones a notificaciones push.
-const V5: &str = r#"
-CREATE TABLE oauth_clients(
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')));
-CREATE TABLE oauth_grants(
-  id INTEGER PRIMARY KEY, client_id TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, read_only INTEGER NOT NULL DEFAULT 1,
-  folders TEXT, refresh_hash TEXT UNIQUE, refresh_expires TEXT,
-  created TEXT NOT NULL DEFAULT (datetime('now')), last_used TEXT);
-CREATE TABLE oauth_codes(
-  code_hash TEXT PRIMARY KEY, grant_id INTEGER NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
-  redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, expires TEXT NOT NULL);
-ALTER TABLE api_tokens ADD COLUMN folders TEXT;   -- JSON: ids de carpetas permitidas (con sus subcarpetas); NULL = todo
-ALTER TABLE api_tokens ADD COLUMN grant_id INTEGER REFERENCES oauth_grants(id) ON DELETE CASCADE;
-CREATE TABLE push_subs(
-  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, folders TEXT, lang TEXT NOT NULL DEFAULT 'en',
-  created TEXT NOT NULL DEFAULT (datetime('now')), last_status TEXT);
-"#;
-
-// v6: vistas guardadas (carpetas inteligentes), enlaces temporales para compartir un documento,
-// recordatorios de vencimiento por push y un calendario .ics por usuario.
-const V6: &str = r#"
 CREATE TABLE views(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL,
   query TEXT NOT NULL, route TEXT NOT NULL, created TEXT NOT NULL DEFAULT (datetime('now')));
@@ -241,13 +183,6 @@ CREATE TABLE shares(
   user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT UNIQUE NOT NULL, expires TEXT NOT NULL,
   views INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE INDEX shares_doc ON shares(doc_id);
-ALTER TABLE push_subs ADD COLUMN reminders INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE users ADD COLUMN calendar_hash TEXT;
-"#;
-
-// v7: versiones de un documento, recordatorios por documento, expedientes (listas de lo que pide un
-// trámite, con enlace para compartirlos) y etiquetas que son personas.
-const V7: &str = r#"
 CREATE TABLE versions(
   id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE, n INTEGER NOT NULL,
   original_name TEXT NOT NULL, mime TEXT NOT NULL, ext TEXT NOT NULL, size INTEGER NOT NULL, pages INTEGER NOT NULL,
@@ -269,37 +204,12 @@ CREATE TABLE bundle_shares(
   id INTEGER PRIMARY KEY, bundle_id INTEGER NOT NULL REFERENCES bundles(id) ON DELETE CASCADE,
   user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT UNIQUE NOT NULL, expires TEXT NOT NULL,
   views INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL DEFAULT (datetime('now')));
-ALTER TABLE labels ADD COLUMN is_person INTEGER NOT NULL DEFAULT 0;
-"#;
-
-// v8: remove the document expiry/due-date concept.
-const V8: &str = r#"
-DROP INDEX IF EXISTS documents_expires;
-ALTER TABLE documents DROP COLUMN expires;
-"#;
-
-// v9: remove amount and archive serial number (ASN). Rebuild documents because asn was UNIQUE.
-const V9: &str = r#"
-PRAGMA legacy_alter_table=ON;
-ALTER TABLE documents RENAME TO documents_old;
-CREATE TABLE documents(
-  id INTEGER PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL DEFAULT '',
-  created TEXT NOT NULL, added TEXT NOT NULL DEFAULT (datetime('now')), modified TEXT NOT NULL DEFAULT (datetime('now')),
-  correspondent_id INTEGER REFERENCES labels(id) ON DELETE SET NULL,
-  doctype_id INTEGER REFERENCES labels(id) ON DELETE SET NULL,
-  original_name TEXT NOT NULL, mime TEXT NOT NULL, ext TEXT NOT NULL,
-  size INTEGER NOT NULL, pages INTEGER NOT NULL DEFAULT 0, sha256 TEXT UNIQUE NOT NULL,
-  has_archive INTEGER NOT NULL DEFAULT 0, has_thumb INTEGER NOT NULL DEFAULT 0,
-  summary TEXT, custom TEXT NOT NULL DEFAULT '{}', deleted_at TEXT,
-  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL, is_private INTEGER NOT NULL DEFAULT 0,
-  folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL, suggest TEXT NOT NULL DEFAULT '{}');
-INSERT INTO documents(id,title,content,created,added,modified,correspondent_id,doctype_id,original_name,mime,ext,size,pages,sha256,has_archive,has_thumb,summary,custom,deleted_at,owner_id,is_private,folder_id,suggest)
-SELECT id,title,content,created,added,modified,correspondent_id,doctype_id,original_name,mime,ext,size,pages,sha256,has_archive,has_thumb,summary,custom,deleted_at,owner_id,is_private,folder_id,suggest FROM documents_old;
-DROP TABLE documents_old;
-CREATE INDEX documents_created ON documents(created);
-CREATE INDEX documents_corr ON documents(correspondent_id);
-CREATE INDEX documents_type ON documents(doctype_id);
-CREATE INDEX documents_folder ON documents(folder_id);
+CREATE TABLE push_subs(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, folders TEXT,
+  lang TEXT NOT NULL DEFAULT 'en', created TEXT NOT NULL DEFAULT (datetime('now')), last_status TEXT);
+CREATE VIRTUAL TABLE docs_fts USING fts5(
+  title, content, content='documents', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
 CREATE TRIGGER docs_ai AFTER INSERT ON documents BEGIN
   INSERT INTO docs_fts(rowid, title, content) VALUES (new.id, new.title, new.content); END;
 CREATE TRIGGER docs_ad AFTER DELETE ON documents BEGIN
@@ -307,5 +217,5 @@ CREATE TRIGGER docs_ad AFTER DELETE ON documents BEGIN
 CREATE TRIGGER docs_au AFTER UPDATE OF title, content ON documents BEGIN
   INSERT INTO docs_fts(docs_fts, rowid, title, content) VALUES ('delete', old.id, old.title, old.content);
   INSERT INTO docs_fts(rowid, title, content) VALUES (new.id, new.title, new.content); END;
-PRAGMA legacy_alter_table=OFF;
+CREATE VIRTUAL TABLE docs_vocab USING fts5vocab(docs_fts, 'row');
 "#;
