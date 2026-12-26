@@ -3,9 +3,9 @@
 Issues and pull requests are welcome. A few things keep Papiro what it is:
 
 - **Small and boring beats clever.** One binary, SQLite, no new services. A new dependency needs a reason.
-- **Never lose a document.** Anything that touches ingest, storage, backup or migrations needs a test or a reproducible check (see `bench/tools/crash_papiro.sh` and `papiro verify`).
+- **Never lose a document.** Anything that touches ingest, storage, backup or migrations needs a test or a reproducible check (see `papiro verify`).
 - **Schema changes** go in a new entry in `MIGRATIONS` (`src/db.rs`). Never edit a migration that has shipped.
-- **Measure, don't guess.** Performance claims in the README come from `bench/`. If you change them, include the numbers and how you got them.
+- **Measure, don't guess.** If you change performance-sensitive code, measure it and include the numbers and how you got them.
 
 The UI is Vite + Preact + TypeScript, with htm templates, in `web/src/`. It builds into `web/dist/`, which is embedded into the binary.
 

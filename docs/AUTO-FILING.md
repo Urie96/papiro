@@ -23,7 +23,7 @@ There's nothing to train: every document you file or correct counts for the next
 
 ## Measured accuracy
 
-Synthetic archive of 56 documents (8 types, 9 correspondents), leave-one-out: remove the field, ask for an analysis, compare (`bench/tools/suggest_eval.py`, result in [`docs/bench/suggest-eval.json`](bench/suggest-eval.json)).
+Synthetic archive of 56 documents (8 types, 9 correspondents), leave-one-out: remove the field, ask for an analysis, compare.
 
 | | Applied automatically | Suggested | No proposal |
 |---|---|---|---|

@@ -282,7 +282,7 @@ cargo run                        # serve the UI on :8000
 npm run dev                      # Vite dev server on :5173 (proxies /api to :8000)
 ```
 
-Needs `tesseract`, poppler-utils (`pdftotext`, `pdftoppm`, `pdfinfo`, `pdfimages`) and `qpdf` on the `PATH`. Benchmarks and their scripts are in [`bench/`](bench/). See [CONTRIBUTING.md](CONTRIBUTING.md).
+Needs `tesseract`, poppler-utils (`pdftotext`, `pdftoppm`, `pdfinfo`, `pdfimages`) and `qpdf` on the `PATH`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 

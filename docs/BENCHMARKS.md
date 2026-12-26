@@ -1,6 +1,6 @@
 # Benchmarks: Papiro vs Paperless-ngx
 
-Every number in the README comes from this page, and every number on this page comes from a script in [`bench/tools/`](../bench/tools/) with its raw output in [`docs/bench/`](bench/). Nothing here is estimated.
+Every number in the README comes from this page, with its raw output in [`docs/bench/`](bench/). Nothing here is estimated.
 
 ## Setup
 
