@@ -82,10 +82,12 @@
           name = "ocrmypdf";
           text = ''
             export PYTHONNOUSERSITE=1
-            export PYTHONPATH=${ps.makePythonPath [
-              ps.ocrmypdf
-              plugin
-            ]}
+            export PYTHONPATH=${
+              ps.makePythonPath [
+                ps.ocrmypdf
+                plugin
+              ]
+            }
             exec ${ps.python}/bin/python -m ocrmypdf "$@"
           '';
         };
@@ -109,6 +111,26 @@
                   imagemagick
                   (ocrmypdfRapidocr pkgs)
                 ];
+                # Temporary local-testing defaults.
+                env = {
+                  PAPIRO_ADMIN_USER = "admin";
+                  PAPIRO_ADMIN_PASSWORD = "change-me-please";
+                  PAPIRO_DATA = "data";
+                  PAPIRO_CONSUME = "consume";
+                  PAPIRO_WEB_DIR = "web/dist";
+                  PAPIRO_OCR_SCRIPT = "${./scripts/ocr-ocrmypdf.sh}";
+
+                  PAPIRO_LLM_PROVIDER = "openai";
+                  PAPIRO_LLM_BASE_URL = "https://api.deepseek.com";
+                  PAPIRO_LLM_MODEL = "deepseek-flash";
+                  PAPIRO_LLM_AUTO = "true";
+                  # 不要把真实 key 提交进仓库，测试时临时设置：
+                  # PAPIRO_LLM_API_KEY = "sk-...";
+                };
+
+                enterShell = ''
+                  export PAPIRO_LLM_API_KEY=$DEEPSEEK_API_KEY
+                '';
               }
             ];
           };

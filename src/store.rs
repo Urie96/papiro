@@ -412,33 +412,33 @@ pub struct Document {
 
 const DOC_COLS: &str = "d.id, d.title, d.created, d.added, d.modified, d.correspondent_id, d.doctype_id,
   d.original_name, d.mime, d.size, d.pages, d.sha256, d.has_archive, d.has_thumb, d.summary, d.custom, d.deleted_at,
-  (SELECT group_concat(tag_id) FROM document_tags WHERE doc_id=d.id), d.owner_id, d.is_private, d.folder_id, d.suggest";
+  (SELECT group_concat(tag_id) FROM document_tags WHERE doc_id=d.id) AS tag_ids, d.owner_id, d.is_private, d.folder_id, d.suggest";
 
 fn doc_row(r: &Row) -> rusqlite::Result<Document> {
-    let tags: Option<String> = r.get(17)?;
+    let tags: Option<String> = r.get("tag_ids")?;
     Ok(Document {
-        id: r.get(0)?,
-        title: r.get(1)?,
-        created: r.get(2)?,
-        added: r.get(3)?,
-        modified: r.get(4)?,
-        correspondent_id: r.get(5)?,
-        doctype_id: r.get(6)?,
-        original_name: r.get(7)?,
-        mime: r.get(8)?,
-        size: r.get(9)?,
-        pages: r.get(10)?,
-        sha256: r.get(11)?,
-        has_archive: r.get(12)?,
-        has_thumb: r.get(13)?,
-        summary: r.get(14)?,
-        custom: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or(json!({})),
-        deleted_at: r.get(16)?,
+        id: r.get("id")?,
+        title: r.get("title")?,
+        created: r.get("created")?,
+        added: r.get("added")?,
+        modified: r.get("modified")?,
+        correspondent_id: r.get("correspondent_id")?,
+        doctype_id: r.get("doctype_id")?,
+        original_name: r.get("original_name")?,
+        mime: r.get("mime")?,
+        size: r.get("size")?,
+        pages: r.get("pages")?,
+        sha256: r.get("sha256")?,
+        has_archive: r.get("has_archive")?,
+        has_thumb: r.get("has_thumb")?,
+        summary: r.get("summary")?,
+        custom: serde_json::from_str(&r.get::<_, String>("custom")?).unwrap_or(json!({})),
+        deleted_at: r.get("deleted_at")?,
         tags: tags.map(|t| t.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default(),
-        owner_id: r.get(18)?,
-        is_private: r.get(19)?,
-        folder_id: r.get(20)?,
-        suggest: serde_json::from_str(&r.get::<_, String>(21)?).unwrap_or(json!({})),
+        owner_id: r.get("owner_id")?,
+        is_private: r.get("is_private")?,
+        folder_id: r.get("folder_id")?,
+        suggest: serde_json::from_str(&r.get::<_, String>("suggest")?).unwrap_or(json!({})),
         snippet: None,
         content: None,
         notes: None,
@@ -659,10 +659,10 @@ pub fn search(p: &SearchParams, u: &AuthUser) -> Result<DocList> {
         args.push(p.limit.unwrap_or(50).clamp(1, 200).into());
         args.push(p.offset.unwrap_or(0).max(0).into());
         let items = c
-            .prepare_cached(&format!("SELECT {DOC_COLS}, {snip} FROM {from} WHERE {wh} ORDER BY {order} LIMIT ? OFFSET ?"))?
+            .prepare_cached(&format!("SELECT {DOC_COLS}, {snip} AS snippet FROM {from} WHERE {wh} ORDER BY {order} LIMIT ? OFFSET ?"))?
             .query_map(params_from_iter(&args), |r| {
                 let mut d = doc_row(r)?;
-                d.snippet = r.get(25)?;
+                d.snippet = r.get("snippet")?;
                 Ok(d)
             })?
             .collect::<rusqlite::Result<_>>()?;
