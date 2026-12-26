@@ -148,6 +148,7 @@ const ES = {
   'Their documents are kept.': 'Sus documentos se conservan.', 'Delete user': 'Borrar usuario',
   // settings: health, audit, API
   'Check finished': 'Verificación terminada', 'Health': 'Salud', 'Integrity': 'Integridad', 'Check now': 'Verificar ahora',
+  'Papiro {version} · schema {schema}.': 'Papiro {version} · esquema {schema}.',
   'Papiro {version} · schema {schema} · OCR {langs}.': 'Papiro {version} · esquema {schema} · OCR {langs}.',
   'Papiro {version} · schema {schema} · OCR {langs} with rotated-page correction.': 'Papiro {version} · esquema {schema} · OCR {langs} con corrección de páginas giradas.',
   'The only document has its file and its SHA-256 fingerprint matches.': 'El documento tiene su archivo y su huella SHA-256 coincide.',
@@ -712,6 +713,7 @@ const ZH = {
   "Health": "健康",
   "Integrity": "完整性",
   "Check now": "立即检查",
+  "Papiro {version} · schema {schema}.": "Papiro {version} · 数据库结构 {schema}。",
   "Papiro {version} · schema {schema} · OCR {langs}.": "Papiro {version} · 数据库结构 {schema} · OCR {langs}。",
   "Papiro {version} · schema {schema} · OCR {langs} with rotated-page correction.": "Papiro {version} · 数据库结构 {schema} · OCR {langs}，启用旋转页面校正。",
   "The only document has its file and its SHA-256 fingerprint matches.": "唯一的文档有对应文件且 SHA-256 指纹匹配。",

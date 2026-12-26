@@ -54,15 +54,9 @@ pub struct Config {
     pub consume_interval: u64,
     pub listen: String,
     pub workers: usize,
-    pub ocr_threads: usize,
-    pub ocr_langs: String,
-    pub ocr_dpi: u32,
+    /// Executable script that performs OCR and builds the archive PDF (PAPIRO_OCR_SCRIPT)
+    pub ocr_script: Option<PathBuf>,
     pub ocr_args: Vec<String>,
-    /// Detectar y corregir páginas giradas (necesita los datos `osd` de Tesseract)
-    pub ocr_rotate: bool,
-    pub ocr_rotate_conf: f32,
-    /// Confianza media de OCR por debajo de la cual se comprueba si la página está girada
-    pub ocr_rotate_below: f32,
     pub cmd_timeout: u64,
     pub max_upload: usize,
     pub gotenberg: Option<String>,
@@ -91,20 +85,14 @@ fn env_or<T: std::str::FromStr>(key: &str, default: T) -> T {
 static CFG: OnceLock<Config> = OnceLock::new();
 pub fn cfg() -> &'static Config {
     CFG.get_or_init(|| {
-        let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
         Config {
             data: env("DATA").unwrap_or_else(|| "./data".into()).into(),
             consume: env("CONSUME").map(PathBuf::from),
             consume_interval: env_or("CONSUME_INTERVAL", 5),
             listen: env("LISTEN").unwrap_or_else(|| "[::]:8000".into()),
             workers: env_or("WORKERS", 1).max(1),
-            ocr_threads: env_or("OCR_THREADS", cpus.min(2)).max(1),
-            ocr_langs: env("OCR_LANGS").unwrap_or_else(|| "spa+eng".into()),
-            ocr_dpi: env_or("OCR_DPI", 300),
+            ocr_script: env("OCR_SCRIPT").map(PathBuf::from),
             ocr_args: env("OCR_ARGS").map(|a| a.split_whitespace().map(String::from).collect()).unwrap_or_default(),
-            ocr_rotate: env_or("OCR_ROTATE", true),
-            ocr_rotate_conf: env_or("OCR_ROTATE_CONFIDENCE", 10.0),
-            ocr_rotate_below: env_or("OCR_ROTATE_BELOW", 75.0),
             cmd_timeout: env_or("CMD_TIMEOUT", 600),
             max_upload: env_or("MAX_UPLOAD_MB", 512) << 20,
             gotenberg: env("GOTENBERG_URL"),
@@ -424,13 +412,11 @@ fn serve() {
             Err(e) => fail(&format!("could not listen on {}: {e}", c.listen)),
         };
         println!(
-            "papiro {} listening on http://{} · schema {} · OCR {} ({} threads, orientation correction {}) · automatic backup {}",
+            "papiro {} listening on http://{} · schema {} · OCR via {} · automatic backup {}",
             env!("CARGO_PKG_VERSION"),
             c.listen,
             db::schema_version(),
-            c.ocr_langs,
-            c.ocr_threads,
-            if ingest::rotate_on() { "on" } else { "off" },
+            c.ocr_script.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "no script (set PAPIRO_OCR_SCRIPT)".into()),
             c.backup_dir.as_ref().map(|d| format!("every {} h to {}", c.backup_hours, d.display())).unwrap_or_else(|| "off".into()),
         );
         let shutdown = async {

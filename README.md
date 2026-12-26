@@ -74,7 +74,7 @@ cargo build --release
 PAPIRO_ADMIN_USER=admin PAPIRO_ADMIN_PASSWORD=change-me-please ./target/release/papiro
 ```
 
-Open <http://localhost:8000>. Without `PAPIRO_ADMIN_USER`/`PAPIRO_ADMIN_PASSWORD`, the first visit shows a setup screen. See [Development](#development) for the system packages Papiro needs (`tesseract`, poppler-utils and `qpdf`).
+Open <http://localhost:8000>. Without `PAPIRO_ADMIN_USER`/`PAPIRO_ADMIN_PASSWORD`, the first visit shows a setup screen. See [Development](#development) for the system packages Papiro needs (poppler-utils and an OCR script).
 
 ## Coming from Paperless-ngx
 
@@ -98,7 +98,7 @@ It's not "Rust is faster than Python": both call the same Tesseract for OCR. The
 | Per document | Forks a new Python process (`max_tasks_per_child=1`): 4.3 s even for a PDF that needs no OCR | A function call: 0.05 s |
 | Services | Redis/Valkey, PostgreSQL, Apache Tika (JVM), Gotenberg (Chromium + LibreOffice) | None. SQLite and its FTS5 index live inside the process |
 | Office files | Sent to Tika and Gotenberg | Read directly (DOCX/XLSX/PPTX/ODT are ZIP + XML) |
-| OCR pipeline | unpaper, deskew, rotation, OCR, PDF/A conversion with Ghostscript | Text layer from `pdftotext`; OCR only the pages that need it; `qpdf` overlays the text on your original without recompressing it |
+| OCR pipeline | unpaper, deskew, rotation, OCR, PDF/A conversion with Ghostscript | OCR script builds the archive PDF; the bundled adapter skips pages with text and overlays only the text layer on your original without recompressing it |
 | Search | Tantivy index, then the ORM, then DRF serialization | One SQLite query |
 | OCR memory | As many parallel Tesseracts as cores, no cap | A fixed number (2 by default), so RAM under load is predictable |
 
@@ -184,13 +184,13 @@ Everything is an environment variable. No secret lives in the code or the image.
 | `PAPIRO_BACKUP_KEEP` | `14` | Daily database copies to keep (`0` = only the latest) |
 | `PAPIRO_VERIFY_HOURS` | `24` | Hours between integrity checks (`0` = never) |
 | `PAPIRO_TRASH_DAYS` | `0` | Empty the trash after this many days (`0` = never) |
-| `PAPIRO_OCR_LANGS` | `spa+eng` | Tesseract languages. Must be in the image: build with `--build-arg OCR_LANGS="eng deu fra"` |
+| `PAPIRO_OCR_SCRIPT` | — | Executable OCR script. Required for OCR; it produces both the text and the final archive PDF. See [OCR script protocol](#ocr-script-protocol) |
 | `PAPIRO_WORKERS` | `1` | Documents processed at once |
-| `PAPIRO_OCR_THREADS` | `min(CPUs, 2)` | Pages OCR'd at once per document. **This is the RAM knob under load**: ~100–150 MB each while running |
-| `PAPIRO_OCR_DPI` | `300` | Max rasterization DPI (the scan's native DPI is used if lower) |
-| `PAPIRO_OCR_ROTATE` | `true` | Detect and fix pages scanned sideways or upside down |
-| `PAPIRO_OCR_ROTATE_BELOW` | `75` | Mean OCR confidence below which orientation is checked |
-| `PAPIRO_OCR_ARGS` | — | Extra Tesseract arguments |
+| `PAPIRO_OCR_ARGS` | — | Extra arguments passed to the OCR script |
+| `PAPIRO_OCR_THREADS` | `min(CPUs, 2)` | Used by the bundled Tesseract adapter: pages OCR'd at once per document |
+| `PAPIRO_OCR_DPI` | `300` | Used by the bundled adapter: max rasterization DPI (native DPI is used if lower) |
+| `PAPIRO_OCR_ROTATE` | `true` | Used by the bundled adapter: detect and fix sideways/upside-down pages |
+| `PAPIRO_OCR_ROTATE_BELOW` | `75` | Used by the bundled adapter: confidence below which orientation is checked |
 | `PAPIRO_CMD_TIMEOUT` | `600` | Seconds allowed per external tool |
 | `PAPIRO_MAX_UPLOAD_MB` | `512` | Max upload size |
 | `PAPIRO_GOTENBERG_URL` | — | Optional Gotenberg to convert Office files to PDF (adds DOC, XLS, PPT, RTF and PDF previews) |
@@ -271,7 +271,26 @@ src/backup.rs   backup, restore and export
 web/            UI: Vite + Preact + TypeScript (htm templates), embedded in the binary
 ```
 
-A PDF goes through `pdftotext` for any existing text; only pages without text are rasterized at their native resolution and sent to `tesseract`; `qpdf` overlays the invisible text layer on your original PDF without recompressing its images; then a thumbnail. Images go straight to Tesseract. Office documents are read natively.
+Papiro hands each PDF or image to the OCR script (`PAPIRO_OCR_SCRIPT`) and stores the text and final archive PDF the script produces. It does not do OCR, page rotation, or PDF text-layer composition itself. Papiro still renders thumbnails/previews and reads page counts with poppler. Office documents are read natively.
+
+### OCR script protocol
+
+Papiro does not call Tesseract or other OCR tools directly. Set `PAPIRO_OCR_SCRIPT` to an executable script that implements:
+
+```bash
+$PAPIRO_OCR_SCRIPT <input_file> <output_prefix> [extra args...]
+```
+
+- `<input_file>` is the original image or PDF (or a converted PDF for Office files with Gotenberg).
+- The script must write:
+  - `<output_prefix>.txt`: full extracted text (UTF-8)
+  - `<output_prefix>.pdf`: the complete final archive PDF (for images, a searchable PDF; for PDFs, the archive PDF, which may be the original or an OCR'd/rotated version)
+- Extra args come from `PAPIRO_OCR_ARGS`.
+- OCR languages are defined by the script itself (in the bundled adapter, edit `LANGS` at the top of `scripts/ocr-tesseract.py`).
+- The script is responsible for its own orientation detection, rotation, and preserving/overlaying PDF pages. Papiro does not inspect the PDF or rotate anything.
+- Environment variables such as `PAPIRO_OCR_THREADS`, `PAPIRO_OCR_DPI`, `PAPIRO_OCR_ROTATE` are passed through to the script.
+
+`scripts/ocr-tesseract.py` is a ready-to-use adapter that wraps Tesseract, poppler-utils and `qpdf`, implementing the same pipeline Papiro used to do internally (skip pages with text, OCR missing pages, orientation correction, invisible text layer overlay). Any other OCR engine can be plugged in by implementing the same protocol.
 
 ## Development
 
@@ -282,7 +301,7 @@ cargo run                        # serve the UI on :8000
 npm run dev                      # Vite dev server on :5173 (proxies /api to :8000)
 ```
 
-Needs `tesseract`, poppler-utils (`pdftotext`, `pdftoppm`, `pdfinfo`, `pdfimages`) and `qpdf` on the `PATH`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Needs poppler-utils (`pdfinfo`, `pdftoppm`) for previews/thumbnails and an OCR script via `PAPIRO_OCR_SCRIPT`. The bundled adapter `scripts/ocr-tesseract.py` additionally needs `python3`, `tesseract`, `qpdf`, and poppler-utils (`pdftotext`, `pdftoppm`, `pdfinfo`, `pdfimages`) on the `PATH`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 

@@ -745,9 +745,6 @@ struct Status {
     version: &'static str,
     /// Database schema version
     schema: i64,
-    /// Correction of rotated pages is enabled
-    ocr_rotate: bool,
-    ocr_langs: String,
     queued: i64,
     failed_jobs: i64,
     /// Webhook deliveries still waiting to be sent
@@ -767,8 +764,6 @@ async fn get_status(Admin(u): Admin) -> Res<Json<Status>> {
     Ok(Json(Status {
         version: env!("CARGO_PKG_VERSION"),
         schema: db::schema_version(),
-        ocr_rotate: ingest::rotate_on(),
-        ocr_langs: cfg().ocr_langs.clone(),
         queued: s.queued,
         failed_jobs: s.failed,
         pending_webhooks: db::with(|c| c.query_row("SELECT count(*) FROM outbox", [], |r| r.get(0))).unwrap_or(0),

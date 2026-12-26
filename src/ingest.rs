@@ -2,7 +2,7 @@
 //!
 //! La RAM se mantiene plana por diseño: los archivos van a disco (nunca a memoria), solo corren
 //! `PAPIRO_WORKERS` documentos a la vez y cada documento se procesa página por página con
-//! `PAPIRO_OCR_THREADS` subprocesos de tesseract como máximo.
+//! Todo el OCR y el PDF de archivo los genera el script de `PAPIRO_OCR_SCRIPT`.
 //!
 //! Custodia: un documento solo existe cuando su fila y sus archivos están completos. Los archivos se
 //! preparan en una carpeta temporal, se verifica el SHA-256 de la copia y la carpeta se mueve a su
@@ -19,7 +19,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Condvar, Mutex, atomic::AtomicUsize, atomic::Ordering},
+    sync::{Condvar, Mutex},
     time::{Duration, Instant},
 };
 
@@ -491,160 +491,31 @@ pub fn pdf_pages(pdf: &Path) -> Result<i64, JobErr> {
     Ok(info.lines().find_map(|l| l.strip_prefix("Pages:")).and_then(|v| v.trim().parse().ok()).unwrap_or(0))
 }
 
-/// Resolución nativa de las imágenes de cada página (para no rasterizar de más).
-fn native_dpi(pdf: &Path) -> HashMap<usize, u32> {
-    let mut map = HashMap::new();
-    for l in run("pdfimages", &["-list", s(pdf)]).unwrap_or_default().lines().skip(2) {
-        let c: Vec<&str> = l.split_whitespace().collect();
-        if let (Some(page), Some(ppi)) = (c.first().and_then(|p| p.parse().ok()), c.get(12).and_then(|p| p.parse::<u32>().ok())) {
-            let e = map.entry(page).or_insert(0);
-            *e = (*e).max(ppi);
-        }
-    }
-    map
+/// Ruta del script OCR configurado en `PAPIRO_OCR_SCRIPT`.
+fn ocr_script() -> R<&'static str> {
+    cfg().ocr_script.as_deref().and_then(Path::to_str).filter(|p| !p.is_empty())
+        .ok_or_else(|| JobErr::Failed("PAPIRO_OCR_SCRIPT is not set".into()))
 }
 
-/// Grados que hay que girar la página (sentido horario) para que el texto quede derecho, según la
-/// detección de orientación de Tesseract. 0 si no está activada, no hay confianza o hay poco texto.
-fn rotation(img: &Path, dpi: Option<&str>) -> u32 {
-    if !rotate_on() {
-        return 0;
-    }
-    let mut args = vec![s(img), "stdout", "--psm", "0"];
-    if let Some(d) = dpi {
-        args.extend(["--dpi", d]);
-    }
-    let Ok(out) = run("tesseract", &args) else { return 0 };
-    let field = |k: &str| out.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse::<f32>().ok());
-    match (field("Rotate:"), field("Orientation confidence:")) {
-        (Some(r), Some(c)) if c >= cfg().ocr_rotate_conf && [90.0, 180.0, 270.0].contains(&r) => r as u32,
-        _ => 0,
-    }
-}
-
-/// Confianza media (0–100) y número de palabras reconocidas, leídos del TSV de Tesseract.
-fn confidence(tsv: &Path) -> (usize, f32) {
-    let text = fs::read_to_string(tsv).unwrap_or_default();
-    let confs: Vec<f32> = text.lines().skip(1).filter_map(|l| {
-        let c: Vec<&str> = l.split('\t').collect();
-        (c.first() == Some(&"5") && c.get(11).is_some_and(|w| w.trim().chars().count() > 1)).then(|| c.get(10)?.parse().ok()).flatten()
-    }).collect();
-    (confs.len(), if confs.is_empty() { 0.0 } else { confs.iter().sum::<f32>() / confs.len() as f32 })
-}
-
-/// OCR de una imagen. Devuelve los grados que la página estaba girada (0 casi siempre).
-///
-/// Detectar la orientación cuesta ~1 s por página, así que solo se hace cuando el primer OCR sale
-/// con poca confianza o casi sin palabras (lo que pasa con una página de lado o de cabeza). En ese
-/// caso se repite el reconocimiento dejando que Tesseract segmente con su detector de orientación.
-fn ocr(img: &Path, base: &Path, fixed: &[&str], dpi: Option<&str>) -> R<u32> {
-    let pass = |extra: &[&str]| -> R<()> {
-        let mut args = vec![s(img), s(base), "-l", cfg().ocr_langs.as_str()];
-        args.extend(fixed);
-        args.extend(extra);
-        args.extend(cfg().ocr_args.iter().map(String::as_str));
-        args.extend(["txt", "pdf", "tsv"]);
-        run("tesseract", &args).map(|_| ())
-    };
-    pass(&[])?;
-    let (words, conf) = confidence(&base.with_extension("tsv"));
-    if !rotate_on() || (words >= 8 && conf >= cfg().ocr_rotate_below) {
-        return Ok(0);
-    }
-    let rot = rotation(img, dpi);
-    if rot != 0 {
-        pass(&["--psm", "1"])?;
-    }
-    Ok(rot)
-}
-
-fn process_pdf(src: &Path, work: &Path) -> R<Extracted> {
-    let pages = pdf_pages(src)?;
-    let txt = work.join("text.txt");
-    run("pdftotext", &["-layout", "-enc", "UTF-8", s(src), s(&txt)])?;
-    let mut texts: Vec<String> = fs::read_to_string(&txt).unwrap_or_default().split('\x0c').map(String::from).collect();
-    texts.resize(pages as usize, String::new());
-    // Solo se hace OCR a las páginas que no traen texto propio (página por página: un PDF mixto no pierde nada).
-    let need: Vec<usize> =
-        (1..=pages as usize).filter(|p| texts[p - 1].chars().filter(|c| c.is_alphanumeric()).count() < 20).collect();
-    let mut archive = None;
-    if !need.is_empty() {
-        let dpis = native_dpi(src);
-        let (next, results, error) = (AtomicUsize::new(0), Mutex::new(Vec::new()), Mutex::new(None::<JobErr>));
-        std::thread::scope(|sc| {
-            for _ in 0..cfg().ocr_threads.min(need.len()) {
-                sc.spawn(|| {
-                    while let Some(&p) = need.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        if error.lock().unwrap().is_some() {
-                            return;
-                        }
-                        let dpi = dpis.get(&p).copied().unwrap_or(cfg().ocr_dpi).clamp(150, cfg().ocr_dpi).to_string();
-                        let (base, n) = (work.join(format!("p{p}")), p.to_string());
-                        let one = || -> R<(String, u32)> {
-                            // PGM sin comprimir: codificar PNG de un escaneo con ruido costaba ~6 s por página.
-                            run("pdftoppm", &["-r", &dpi, "-gray", "-f", &n, "-l", &n, "-singlefile", s(src), s(&base)])?;
-                            let img = base.with_extension("pgm");
-                            let rot = ocr(&img, &base, &["--dpi", dpi.as_str(), "-c", "textonly_pdf=1"], Some(&dpi))?;
-                            let _ = fs::remove_file(&img);
-                            Ok((fs::read_to_string(base.with_extension("txt"))?, rot))
-                        };
-                        match one() {
-                            Ok((t, rot)) => results.lock().unwrap().push((p, t, rot)),
-                            Err(e) => *error.lock().unwrap() = Some(e),
-                        }
-                    }
-                });
-            }
-        });
-        if let Some(e) = error.into_inner().unwrap() {
-            return Err(e);
-        }
-        let mut turns = vec![];
-        for (p, t, rot) in results.into_inner().unwrap() {
-            texts[p - 1] = t;
-            if rot != 0 {
-                turns.push(format!("--rotate=+{rot}:{p}"));
-            }
-        }
-        // PDF de archivo = original intacto + capa de texto invisible (sin recomprimir imágenes).
-        let layers: Vec<String> = need.iter().map(|p| s(&work.join(format!("p{p}.pdf"))).to_string()).collect();
-        let (layer, mut out) = (work.join("layer.pdf"), work.join("archive.pdf"));
-        let mut args = vec!["--empty", "--pages"];
-        args.extend(layers.iter().map(String::as_str));
-        args.extend(["--", s(&layer)]);
-        run("qpdf", &args)?;
-        let to = format!("--to={}", need.iter().map(usize::to_string).collect::<Vec<_>>().join(","));
-        run("qpdf", &[s(src), "--overlay", s(&layer), &to, "--", s(&out)])?;
-        if !turns.is_empty() {
-            // Las páginas escaneadas de lado o de cabeza se enderezan en el PDF de archivo.
-            let upright = work.join("archive-upright.pdf");
-            let mut args = vec![s(&out)];
-            args.extend(turns.iter().map(String::as_str));
-            args.extend(["--", s(&upright)]);
-            run("qpdf", &args)?;
-            out = upright;
-        }
-        archive = Some(out);
-    }
-    let content = texts.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
-    Ok(Extracted { content, pages, thumb_src: Some(archive.clone().unwrap_or_else(|| src.to_path_buf())), archive })
-}
-
-fn process_image(src: &Path, work: &Path) -> R<Extracted> {
+/// Hand the whole input file to the OCR script. The script owns text extraction, OCR, orientation,
+/// and the final archive PDF: it must create `<base>.txt` and `<base>.pdf`.
+fn process_ocr(src: &Path, work: &Path) -> R<Extracted> {
+    let script = ocr_script()?;
     let base = work.join("ocr");
-    let rot = ocr(src, &base, &[], None)?;
-    let mut pdf = base.with_extension("pdf");
-    if rot != 0 {
-        let upright = work.join("ocr-upright.pdf");
-        run("qpdf", &[s(&pdf), &format!("--rotate=+{rot}"), "--", s(&upright)])?;
-        pdf = upright;
+    let mut args = vec![s(src), s(&base)];
+    args.extend(cfg().ocr_args.iter().map(String::as_str));
+    run(script, &args)?;
+    let txt = base.with_extension("txt");
+    let pdf = base.with_extension("pdf");
+    if !txt.is_file() {
+        return Err(JobErr::Failed(format!("{script}: did not create {}.txt", base.display())));
     }
-    Ok(Extracted {
-        content: fs::read_to_string(base.with_extension("txt"))?.trim().to_string(),
-        pages: pdf_pages(&pdf)?,
-        archive: Some(pdf.clone()),
-        thumb_src: Some(pdf),
-    })
+    if !pdf.is_file() {
+        return Err(JobErr::Failed(format!("{script}: did not create {}.pdf", base.display())));
+    }
+    let content = fs::read_to_string(&txt)?;
+    let pages = pdf_pages(&pdf)?;
+    Ok(Extracted { content, pages, archive: Some(pdf.clone()), thumb_src: Some(pdf) })
 }
 
 /// Texto de un XML de Office: quita etiquetas y convierte fin de párrafo/celda en salto de línea.
@@ -697,7 +568,7 @@ fn process_office(src: &Path, filename: &str, ext: &str, work: &Path) -> R<Extra
         let mut resp = crate::http().post(&format!("{}/forms/libreoffice/convert", url.trim_end_matches('/'))).send(form)?;
         let pdf = work.join("office.pdf");
         std::io::copy(&mut resp.body_mut().as_reader(), &mut fs::File::create(&pdf)?)?;
-        let mut ex = process_pdf(&pdf, work)?;
+        let mut ex = process_ocr(&pdf, work)?;
         ex.archive = ex.archive.or(Some(pdf));
         return Ok(ex);
     }
@@ -781,8 +652,7 @@ fn process(j: &Claimed, path: &Path, meta: &Value, work: &Path) -> R<i64> {
     }
     let (kind, ext, mime) = detect(path, filename)?;
     let ex = match kind {
-        Kind::Pdf => process_pdf(path, work)?,
-        Kind::Image => process_image(path, work)?,
+        Kind::Pdf | Kind::Image => process_ocr(path, work)?,
         Kind::Office => process_office(path, filename, &ext, work)?,
         Kind::Text => {
             let mut buf = Vec::new();
@@ -949,12 +819,6 @@ pub fn ensure_thumb(id: i64, has_archive: bool, mime: &str) -> Option<PathBuf> {
     let made = make_thumb(&pdf, &tmp().join(format!("thumb-{id}-{}", crate::random_hex(4))))?;
     fs::rename(&made, &thumb).ok()?;
     Some(thumb)
-}
-
-/// La corrección de orientación se usa si no se desactivó y Tesseract tiene instalados los datos `osd`.
-pub fn rotate_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| cfg().ocr_rotate && run("tesseract", &["--list-langs"]).is_ok_and(|out| out.lines().any(|l| l.trim() == "osd")))
 }
 
 // ───────────────────────── reglas de asignación y fechas ─────────────────────────

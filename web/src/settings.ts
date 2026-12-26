@@ -206,7 +206,7 @@ export function Health() {
   if (!st) return html`<span class="spinner" />`;
   const v = st.last_verify, b = st.last_backup, ok = v && !v.problems.length && v.database === 'ok' && v.search_index_ok;
   const verify = async () => { setBusy(true); await attempt(api('/verify', { method: 'POST' }), t('Check finished')); setBusy(false); load(); };
-  return html`<h2>${t('Archive health')}</h2><p>${t(st.ocr_rotate ? 'Papiro {version} · schema {schema} · OCR {langs} with rotated-page correction.' : 'Papiro {version} · schema {schema} · OCR {langs}.', { version: st.version, schema: st.schema, langs: st.ocr_langs })}</p>
+  return html`<h2>${t('Archive health')}</h2><p>${t('Papiro {version} · schema {schema}.', { version: st.version, schema: st.schema })}</p>
     <div class="health">
       <div class=${cls('card', v ? (ok ? 'good' : 'bad') : '')}><b>${t('Integrity')}</b>
         ${v ? html`<span>${ok ? tn(v.documents, 'The only document has its file and its SHA-256 fingerprint matches.', 'All {n} documents have their file and their SHA-256 fingerprints match.') : tn(v.problems.length, '{n} document has problems.', '{n} documents have problems.')}</span>
