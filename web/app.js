@@ -1920,8 +1920,8 @@ function Main() {
         ${filter('tag', 'tag', 'tag', t('Tag'), r.tags, (tags) => nav({ tags }), true)}
         ${filter('c', 'correspondent', 'user', t('Correspondent'), r.c, (c) => nav({ c }))}
         ${filter('t', 'doctype', 'type', t('Type'), r.t, (x) => nav({ t: x }))}
-        <label class=${cls('chip', r.from && 'on')}>${t('From')}<input type="date" value=${r.from} onChange=${(e) => nav({ from: e.target.value })} /></label>
-        <label class=${cls('chip', r.to && 'on')}>${t('To')}<input type="date" value=${r.to} onChange=${(e) => nav({ to: e.target.value })} /></label>
+        <label class=${cls('chip', r.from && 'on')} onPointerDown=${openDatePicker}>${t('From')}<input type="date" value=${r.from} onChange=${(e) => nav({ from: e.target.value })} /></label>
+        <label class=${cls('chip', r.to && 'on')} onPointerDown=${openDatePicker}>${t('To')}<input type="date" value=${r.to} onChange=${(e) => nav({ to: e.target.value })} /></label>
         ${filtered && !view && html`<button class="btn ghost sm" onClick=${saveView}><${Icon} n="spark" />${t('Save search')}</button>`}
         ${filtered && html`<button class="btn ghost sm" onClick=${() => { input.current.value = ''; nav({ q: '', tags: [], c: null, t: null, from: '', to: '' }); }}>${t('Clear')}</button>`}
       </div>
@@ -1946,6 +1946,15 @@ function Main() {
           ${!filtered && r.view === 'all' && canWrite() && html`<button class="btn primary" onClick=${addDocs}><${Icon} n="upload" />${t('Add documents')}</button>`}</div></div>`
         : html`<div class=${s.grid ? 'grid' : ''}>${s.docs.map((d, i) => html`<${DocRow} d=${d} i=${i} key=${d.id} />`)}</div><div ref=${more} style="height:1px" />`}
     </div></main>`;
+}
+/** Abre el selector nativo al pulsar cualquier parte del chip, sin dejar seleccionado un segmento (mm/dd). */
+function openDatePicker(e) {
+  if (e.pointerType && e.pointerType !== 'mouse') return;
+  if (e.button !== 0) return;
+  const el = e.currentTarget.querySelector('input[type=date]');
+  if (!el) return;
+  e.preventDefault();
+  try { el.showPicker ? el.showPicker() : el.focus(); } catch { el.focus(); }
 }
 /** El título grande se recoge en la barra al desplazarse (sin re-renderizar: solo una clase). */
 let scrollFrame = 0;
