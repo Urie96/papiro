@@ -117,7 +117,6 @@
                   PAPIRO_ADMIN_PASSWORD = "change-me-please";
                   PAPIRO_DATA = "data";
                   PAPIRO_CONSUME = "consume";
-                  PAPIRO_WEB_DIR = "web/dist";
                   PAPIRO_OCR_SCRIPT = "${./scripts/ocr-ocrmypdf.sh}";
 
                   PAPIRO_LLM_PROVIDER = "openai";

@@ -18,7 +18,7 @@ mod suggest;
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Request},
-    http::{HeaderValue, StatusCode, Uri, header},
+    http::{HeaderValue, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -173,59 +173,11 @@ pub fn random_hex(bytes: usize) -> String {
     hex::encode(buf)
 }
 
-// ───────────────────────── interfaz web embebida ─────────────────────────
+// La interfaz web (web/dist) la sirve nginx; este binario solo expone la API, MCP, OAuth y
+// los enlaces públicos. Cualquier otra ruta devuelve 404.
 
-const ASSETS: [(&str, &str, &[u8]); 11] = [
-    ("index.html", "text/html; charset=utf-8", include_bytes!("../web/dist/index.html")),
-    ("app.js", "text/javascript; charset=utf-8", include_bytes!("../web/dist/assets/app.js")),
-    ("app.css", "text/css; charset=utf-8", include_bytes!("../web/dist/assets/app.css")),
-    ("sw.js", "text/javascript; charset=utf-8", include_bytes!("../web/dist/sw.js")),
-    ("manifest.webmanifest", "application/manifest+json", include_bytes!("../web/dist/manifest.webmanifest")),
-    ("icon.svg", "image/svg+xml", include_bytes!("../web/dist/assets/icon.svg")),
-    ("icon-192.png", "image/png", include_bytes!("../web/dist/assets/icon-192.png")),
-    ("icon-512.png", "image/png", include_bytes!("../web/dist/assets/icon-512.png")),
-    ("icon-maskable.png", "image/png", include_bytes!("../web/dist/assets/icon-maskable.png")),
-    ("apple-touch-icon.png", "image/png", include_bytes!("../web/dist/assets/apple-touch-icon.png")),
-    ("og.png", "image/png", include_bytes!("../web/dist/assets/og.png")),
-];
-
-/// Link previews need absolute URLs: `%ORIGIN%` in index.html becomes this server's public origin.
-/// Only a well-formed host is used, so a crafted `Host` header can't inject markup.
-fn with_origin(page: &[u8], headers: &axum::http::HeaderMap) -> Vec<u8> {
-    let get = |h: &str| headers.get(h).and_then(|v| v.to_str().ok()).map(str::trim);
-    let host = get("x-forwarded-host").or_else(|| get("host")).filter(|h| {
-        !h.is_empty() && h.len() <= 253 && h.chars().all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
-    });
-    let proto = match get("x-forwarded-proto") {
-        Some("https") => "https",
-        _ => "http",
-    };
-    let origin = host.map(|h| format!("{proto}://{h}")).unwrap_or_default();
-    String::from_utf8_lossy(page).replace("%ORIGIN%", &origin).into_bytes()
-}
-
-async fn asset(uri: Uri, headers: axum::http::HeaderMap) -> Response {
-    // /assets/app.js y /sw.js (el service worker tiene que vivir en la raíz para cubrir toda la app).
-    let name = uri.path().trim_start_matches("/assets/").trim_start_matches('/');
-    // Cualquier otra ruta es de la SPA: devuelve index.html
-    let i = ASSETS.iter().position(|a| a.0 == name).unwrap_or(0);
-    let (name, mime, bytes) = ASSETS[i];
-    // PAPIRO_WEB_DIR sirve la interfaz desde disco (para desarrollarla sin recompilar)
-    if let Some(disk) = env("WEB_DIR").and_then(|d| std::fs::read(PathBuf::from(d).join(name)).ok()) {
-        let body = if i == 0 { with_origin(&disk, &headers) } else { disk };
-        return ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache")], body).into_response();
-    }
-    // The page depends on the host it's served from, so it gets no ETag (it's tiny anyway).
-    if i == 0 {
-        return ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache")], with_origin(bytes, &headers)).into_response();
-    }
-    // El navegador revalida siempre, pero solo vuelve a descargar lo que cambió.
-    static ETAGS: OnceLock<Vec<String>> = OnceLock::new();
-    let etag = &ETAGS.get_or_init(|| ASSETS.iter().map(|a| format!("\"{}\"", &hex::encode(<sha2::Sha256 as sha2::Digest>::digest(a.2))[..16])).collect())[i];
-    if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v.as_bytes() == etag.as_bytes()) {
-        return (StatusCode::NOT_MODIFIED, [(header::ETAG, etag.as_str())]).into_response();
-    }
-    ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache"), (header::ETAG, etag.as_str())], bytes.to_vec()).into_response()
+async fn not_found() -> (StatusCode, &'static str) {
+    (StatusCode::NOT_FOUND, "not found")
 }
 
 async fn security_headers(mut res: Response) -> Response {
@@ -276,7 +228,7 @@ fn app() -> Router {
         .merge(oauth::router())
         .merge(oidc::router())
         .merge(public::router())
-        .fallback(asset)
+        .fallback(not_found)
         .layer(DefaultBodyLimit::max(cfg().max_upload))
         .layer(CompressionLayer::new().compress_when(tower_http::compression::predicate::SizeAbove::new(512).and(textual)))
         .layer(axum::middleware::map_response(security_headers))
