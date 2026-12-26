@@ -134,6 +134,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
 .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
 .search input::placeholder { color: var(--faint); }
 .search .hint { position: absolute; right: 11px; display: none; gap: 4px; pointer-events: none; }
+.search .hint kbd { font-family: var(--font); font-size: 11.5px; }
 .avatar { width: 46px; height: 46px; border-radius: 15px; background: var(--accent-bg); color: var(--accent-text); font-weight: 700; font-size: 16px; text-transform: uppercase; flex: none; }
 .filters { display: flex; align-items: center; gap: 7px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px 2px; }
 .filters::-webkit-scrollbar { display: none; }
@@ -215,8 +216,8 @@ mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: in
 .seg button { height: 34px; padding: 0 12px; border-radius: 9px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 .seg button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .14); }
 .view-switch { flex: none; }
-.view-switch button { display: grid; place-items: center; width: 30px; padding: 0; }
-.view-switch button svg.i { width: 16px; height: 16px; }
+.seg.view-switch button { display: grid; place-items: center; width: 30px; padding: 0; }
+.seg.view-switch button svg.i { width: 16px; height: 16px; }
 .pages { flex: 1; background: var(--panel2); padding: 12px; display: grid; gap: 12px; justify-items: center; align-content: start; }
 .pages img { width: min(100%, 900px); aspect-ratio: 1 / 1.414; height: auto; object-fit: contain; background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgb(0 0 0 / .18), 0 10px 30px rgb(0 0 0 / .12); }
 .textview { flex: 1; padding: 18px 18px 60px; white-space: pre-wrap; font: 13.5px/1.65 var(--mono); color: var(--text); background: var(--panel); overflow-wrap: anywhere; user-select: text; }
