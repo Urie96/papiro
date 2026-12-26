@@ -14,16 +14,16 @@ function Labels({ kind, path, title, blurb }) {
   const add = async (e) => { e.preventDefault(); if (await attempt(api('/' + path, { json: { name } }))) { setName(''); loadMeta(); } };
   return html`<h2>${title}</h2><p>${blurb}</p>
     <form class="row" style="margin-bottom:12px" onSubmit=${add}><input class="input" placeholder=${t('New name…')} value=${name} onInput=${(e) => setName(e.target.value)} required /><button class="btn primary">${t('Add')}</button></form>
-    <table class="table"><tr><th></th><th>${t('Name')}</th><th>${t('Assign if the text contains')}</th><th>${t('Rule')}</th>${kind === 'tag' && html`<th title=${t('Added to every new document')}>${t('short|Inbox')}</th><th title=${t('Shows as an avatar and a one-tap filter')}>${t('Person')}</th>`}<th>Docs</th><th></th></tr>
+    <table class="table labels"><tr><th></th><th>${t('Name')}</th><th>${t('Assign if the text contains')}</th><th>${t('Rule')}</th>${kind === 'tag' && html`<th class="lcheck" title=${t('Added to every new document')}>${t('short|Inbox')}</th><th class="lcheck" title=${t('Shows as an avatar and a one-tap filter')}>${t('Person')}</th>`}<th class="ldocs">Docs</th><th class="lact"></th></tr>
     ${s.labels[kind].map((l) => html`<tr key=${l.id}>
-      <td><input type="color" value=${l.color} onChange=${(e) => patch(l, { color: e.target.value })} /></td>
-      <td><input class="input" defaultValue=${l.name} onBlur=${(e) => e.target.value.trim() && e.target.value !== l.name && patch(l, { name: e.target.value.trim() })} /></td>
-      <td><input class="input" defaultValue=${l.match} placeholder=${t('e.g. ACME electricity')} onBlur=${(e) => e.target.value !== l.match && patch(l, { match: e.target.value, algo: l.algo === 'none' && e.target.value ? 'any' : l.algo })} /></td>
-      <td><select class="input" value=${ALGOS.some(([v]) => v === l.algo) ? l.algo : 'all'} onChange=${(e) => patch(l, { algo: e.target.value })}>${ALGOS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></td>
-      ${kind === 'tag' && html`<td style="text-align:center"><input type="checkbox" checked=${l.is_inbox} onChange=${(e) => patch(l, { is_inbox: e.target.checked })} /></td>
-        <td style="text-align:center"><input type="checkbox" checked=${l.is_person} onChange=${(e) => patch(l, { is_person: e.target.checked })} /></td>`}
-      <td class="muted">${l.document_count}</td>
-      <td><button class="btn icon ghost sm" title=${t('Delete')} onClick=${async () => await ask({ title: t('Delete “{name}”?', { name: l.name }), text: t('The documents are kept; they only lose this assignment.'), ok: t('Delete'), danger: true }) && attempt(api(`/${path}/${l.id}`, { method: 'DELETE' })).then(refresh)}><${Icon} n="trash" /></button></td></tr>`)}</table>`;
+      <td class="swatch"><input type="color" value=${l.color} onChange=${(e) => patch(l, { color: e.target.value })} /></td>
+      <td class="lname"><input class="input" defaultValue=${l.name} onBlur=${(e) => e.target.value.trim() && e.target.value !== l.name && patch(l, { name: e.target.value.trim() })} /></td>
+      <td class="lmatch"><input class="input" defaultValue=${l.match} placeholder=${t('e.g. ACME electricity')} onBlur=${(e) => e.target.value !== l.match && patch(l, { match: e.target.value, algo: l.algo === 'none' && e.target.value ? 'any' : l.algo })} /></td>
+      <td class="lrule"><select class="input" value=${ALGOS.some(([v]) => v === l.algo) ? l.algo : 'all'} onChange=${(e) => patch(l, { algo: e.target.value })}>${ALGOS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></td>
+      ${kind === 'tag' && html`<td class="lcheck"><input type="checkbox" checked=${l.is_inbox} onChange=${(e) => patch(l, { is_inbox: e.target.checked })} /></td>
+        <td class="lcheck"><input type="checkbox" checked=${l.is_person} onChange=${(e) => patch(l, { is_person: e.target.checked })} /></td>`}
+      <td class="muted ldocs">${l.document_count}</td>
+      <td class="lact"><button class="btn icon ghost sm" title=${t('Delete')} onClick=${async () => await ask({ title: t('Delete “{name}”?', { name: l.name }), text: t('The documents are kept; they only lose this assignment.'), ok: t('Delete'), danger: true }) && attempt(api(`/${path}/${l.id}`, { method: 'DELETE' })).then(refresh)}><${Icon} n="trash" /></button></td></tr>`)}</table>`;
 }
 /** Elegir carpetas: marcar una incluye sus subcarpetas (se ven marcadas y bloqueadas). */
 function FolderChecks({ folders, value, onChange }) {

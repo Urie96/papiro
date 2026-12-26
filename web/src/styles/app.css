@@ -307,6 +307,14 @@ button.v:hover, .prop input.v:hover { background: var(--hover); }
 .table th { text-align: left; font-weight: 600; color: var(--faint); font-size: 11.5px; padding: 6px 6px; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
 .table td { padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .table .input { height: 36px; min-width: 110px; font-size: 14.5px; } .table input[type=color] { width: 30px; height: 30px; padding: 0; border: 0; background: none; cursor: pointer; }
+/* ajustes › etiquetas: la columna de color no reserva hueco de más y los nombres se leen enteros */
+.table.labels td, .table.labels th { min-width: 0; }
+.table.labels td.swatch, .table.labels th:first-child { width: 34px; }
+.table.labels td.lname { min-width: 150px; }
+.table.labels td.lmatch { min-width: 200px; }
+.table.labels td.lrule { min-width: 120px; }
+.table.labels td.lcheck, .table.labels th.lcheck { width: 1%; min-width: 56px; text-align: center; }
+.table.labels td.ldocs, .table.labels th.ldocs, .table.labels td.lact, .table.labels th.lact { width: 1%; min-width: 40px; }
 .code { font: 12.5px/1.55 var(--mono); background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .keys { display: grid; grid-template-columns: 1fr; gap: 6px 26px; } .keys div { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
 .toasts { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabbar) + var(--sb) + 12px); z-index: 95; display: grid; gap: 8px; justify-items: center; pointer-events: none; }
@@ -639,7 +647,7 @@ html[data-motion=fade]::view-transition-new(page) { animation: .3s var(--ease) b
   .veil.bottom { place-items: end start; padding: 0 0 12px 12px; background: rgb(17 17 27 / .2); backdrop-filter: none; }
   .palette .opt { min-height: 38px; padding: 0 10px; font-size: 14px; }
   .sheet, .jobs { border-radius: 18px; border: 1px solid var(--line2); animation: rise .16s ease-out; padding-bottom: 12px; } .jobs { width: 400px; max-height: min(70vh, 560px); } .grabber { display: none; }
-  .modal { width: min(920px, 100%); height: min(700px, 84vh); border: 1px solid var(--line2); border-radius: 18px; box-shadow: var(--shadow); grid-template-columns: 204px minmax(0, 1fr); grid-template-rows: none; }
+  .modal { width: min(1040px, 100%); height: min(700px, 84vh); border: 1px solid var(--line2); border-radius: 18px; box-shadow: var(--shadow); grid-template-columns: 204px minmax(0, 1fr); grid-template-rows: none; }
   .modal aside { display: grid; gap: 2px; align-content: start; border-bottom: 0; border-right: 1px solid var(--line); padding: 14px 8px; overflow: visible; }
   .modal aside h3 { display: block; margin: 2px 9px 10px; font-size: 14px; } .modal aside .nav { width: 100%; min-height: 33px; } .modal aside .close { display: none; }
   .modal section { padding: 24px 28px 40px; } .modal h2 { font-size: 18px; }
