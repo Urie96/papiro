@@ -611,7 +611,7 @@ html[data-motion=fade]::view-transition-new(page) { animation: .3s var(--ease) b
   .note button { display: none; } .note:hover button { display: grid; }
   /* selectores: vuelven a ser un desplegable junto a lo que los abre */
   .pop-scrim { display: none; }
-  .pop, .pop.menu { position: absolute; top: calc(100% + 4px); bottom: auto; left: 0; right: auto; width: max(100%, 250px); border-radius: 12px; padding: 5px; font-size: 13.5px; }
+  .pop, .pop.menu { position: absolute; top: calc(100% + 4px); bottom: auto; left: 0; right: auto; width: max(100%, 250px); max-width: min(360px, calc(100vw - 24px)); border-radius: 12px; padding: 5px; font-size: 13.5px; }
   .pop.menu { width: max-content; min-width: 200px; } .pop.right { left: auto; right: 0; }
   .pop input { height: 32px; font-size: 13.5px; padding: 0 8px; } .pop .opts { max-height: 260px; }
   .opt { min-height: 31px; padding: 0 8px; border-radius: 7px; font-size: 13.5px; gap: 8px; }
@@ -666,7 +666,8 @@ html { background: var(--bg); }
 }
 
 /* ───────── nada se sale de la pantalla: títulos y nombres de archivo larguísimos se parten ───────── */
-.sheet, .jobs, .dialog, .consent, .palette, .pop { grid-template-columns: minmax(0, 1fr); max-width: 100%; overflow-x: hidden; }
+.sheet, .jobs, .dialog, .consent, .palette { grid-template-columns: minmax(0, 1fr); max-width: 100%; overflow-x: hidden; }
+.pop { grid-template-columns: minmax(0, 1fr); overflow-x: hidden; }
 .sheet > *, .dialog > *, .consent > * { min-width: 0; }
 .sheet h3, .dialog h3, .dialog p, .sheet p, .consent h1, .consent p, .meta .title-input, .facts, .rinfo b, .app-row b, .app-row small, .job .name,
 .list-head h1, .doc .title, .summary, .note, .code, .scan-bar b, .navbar .mini-title { overflow-wrap: anywhere; min-width: 0; }
