@@ -38,6 +38,8 @@ pub struct Llm {
     pub model: String,
     /// Clasificar y resumir automáticamente cada documento nuevo
     pub auto: bool,
+    /// Archivo con el system prompt personalizado (si no, se usa el de `llm.rs`)
+    pub system_prompt_file: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -119,6 +121,7 @@ pub fn cfg() -> &'static Config {
                         .unwrap_or_else(|| if anthropic { "https://api.anthropic.com" } else { "https://api.openai.com/v1" }.into()),
                     model: env("LLM_MODEL").unwrap_or_else(|| if anthropic { "claude-opus-5-5" } else { "gpt-4o-mini" }.into()),
                     auto: env_or("LLM_AUTO", false),
+                    system_prompt_file: env("LLM_SYSTEM_PROMPT_FILE").map(PathBuf::from),
                     provider,
                 }
             }),

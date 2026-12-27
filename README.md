@@ -198,6 +198,7 @@ Everything is an environment variable. No secret lives in the code or the image.
 | `PAPIRO_LLM_MODEL` | `claude-opus-5-5` | Model. `claude-haiku-5-5` is the cheap option |
 | `PAPIRO_LLM_BASE_URL` | per provider | For proxies or local models |
 | `PAPIRO_LLM_AUTO` | `false` | Classify every new document automatically |
+| `PAPIRO_LLM_SYSTEM_PROMPT_FILE` | — | Path to a file whose contents replace the built-in system prompt (read on each call) |
 | `PAPIRO_PUBLIC_URL` | from the request | Public address (e.g. `https://papiro.example.com`), used by MCP sign-in |
 | `PAPIRO_PUSH_CONTACT` | project URL | `mailto:` or `https://` contact sent to push services (VAPID `sub`) |
 | `PAPIRO_IMAP_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_FOLDER`, `_INTERVAL` | — / 993 / … / `INBOX` / 300 | Email ingestion |

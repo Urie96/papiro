@@ -104,7 +104,11 @@ pub fn enrich(doc_id: i64) -> Result<(), String> {
         "Existing correspondents: {}\nExisting document types: {}\nExisting tags: {}\n\nFile name: {}\n\n<document>\n{text}\n</document>{notes}",
         names("correspondent"), names("doctype"), names("tag"), d.original_name
     );
-    let r = call(SYSTEM, &user)?;
+    let system = match cfg().llm.as_ref().and_then(|l| l.system_prompt_file.as_ref()) {
+        Some(p) => std::fs::read_to_string(p).map_err(|e| format!("could not read the system prompt file {}: {e}", p.display()))?,
+        None => SYSTEM.to_string(),
+    };
+    let r = call(&system, &user)?;
     let str_of = |k: &str| r[k].as_str().map(str::trim).filter(|s| !s.is_empty());
     let label = |kind: &str, k: &str| str_of(k).and_then(|n| store::ensure_label(kind, n).ok());
     let stem = std::path::Path::new(&d.original_name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
