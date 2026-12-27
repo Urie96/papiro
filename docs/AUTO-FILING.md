@@ -15,7 +15,7 @@ Papiro analyses every document **on your own server**. No language model, no ext
 1. Take the document's most distinctive words: frequent in it, rare in the archive.
 2. Use the full-text index to find the already-filed documents that share most of them.
 3. Each neighbour "votes" for what it has, weighted by how similar it is. A neighbour that doesn't have that field yet doesn't vote against.
-4. High confidence (≥ 0.70) with at least two neighbours agreeing: applied automatically and marked as such. Medium (≥ 0.45): shown as a suggestion to accept or dismiss. Tags are never applied automatically.
+4. Confidence ≥ 0.45: shown as a suggestion to accept or dismiss. Nothing is applied automatically: folder, document type, correspondent and tags all wait for the user.
 
 There's nothing to train: every document you file or correct counts for the next one. Other users' private documents are never used as neighbours.
 
@@ -23,7 +23,7 @@ There's nothing to train: every document you file or correct counts for the next
 
 Synthetic archive of 56 documents (8 types, 9 correspondents), leave-one-out: remove the field, ask for an analysis, compare.
 
-| | Applied automatically | Suggested | No proposal |
+| | High confidence (≥ 0.70) | Suggested | No proposal |
 |---|---|---|---|
 | Correspondent | 7, all 7 correct | 40, all 40 correct | 9 |
 | Type | 5, all 5 correct | 14, 11 correct | 37 |

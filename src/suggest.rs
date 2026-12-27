@@ -22,8 +22,6 @@ const MIN_SIM: f64 = 0.25;
 const STRONG: f64 = 0.6;
 /// Confianza mínima para proponer una sugerencia.
 const SUGGEST: f64 = 0.45;
-/// Confianza (y al menos dos vecinos de acuerdo) para aplicar sin preguntar.
-const AUTO: f64 = 0.7;
 const FIELDS: [(&str, &str); 3] = [("folder_id", "folder_id"), ("doctype_id", "doctype_id"), ("correspondent_id", "correspondent_id")];
 
 /// Minúsculas y sin acentos, como el índice de búsqueda (unicode61 remove_diacritics).
@@ -155,7 +153,7 @@ fn round2(x: f64) -> f64 {
 }
 
 /// Analiza un documento. Las reglas solo rellenan lo que está vacío. Con `similar`, además busca
-/// parecidos: lo muy claro se aplica (y queda anotado como aplicado) y lo dudoso queda como sugerencia.
+/// parecidos y lo propone como sugerencia para aceptar o descartar; nunca se aplica solo.
 pub fn analyze(id: i64, similar: bool) -> store::Result<()> {
     db::write(|c| {
         let (title, content, fields, custom, owner): (String, String, [Option<i64>; 3], String, Option<i64>) = c.query_row(
@@ -178,14 +176,10 @@ pub fn analyze(id: i64, similar: bool) -> store::Result<()> {
         }
         let ns = neighbors(c, id, &title, &content, owner)?;
         let mut sug = json!({});
-        for (i, (key, col)) in FIELDS.iter().enumerate() {
+        for (i, (key, _)) in FIELDS.iter().enumerate() {
             let Some(&(v, conf, count)) = vote(&ns, |n| n.fields[i].into_iter().collect()).first().filter(|_| fields[i].is_none()) else { continue };
-            let auto = conf >= AUTO && count >= 2;
-            if auto {
-                c.execute(&format!("UPDATE documents SET {col}=? WHERE id=?"), params![v, id])?;
-            }
-            if auto || conf >= SUGGEST {
-                sug[*key] = json!({"value": v, "confidence": round2(conf), "similar": count, "applied": auto});
+            if conf >= SUGGEST {
+                sug[*key] = json!({"value": v, "confidence": round2(conf), "similar": count, "applied": false});
             }
         }
         let skip: HashSet<i64> = c
@@ -264,12 +258,12 @@ mod tests {
         // Dos vecinos muy parecidos en la misma carpeta y uno flojo en otra: gana con confianza alta.
         let v = vote(&[n(0.8, Some(1)), n(0.7, Some(1)), n(0.3, Some(2))], |x| x.fields[0].into_iter().collect());
         assert_eq!((v[0].0, v[0].2), (1, 2));
-        assert!(v[0].1 >= AUTO && v[1].1 < SUGGEST);
+        assert!(v[0].1 >= 0.7 && v[1].1 < SUGGEST);
         // Un solo vecino poco parecido se queda lejos de aplicarse solo.
-        assert!(vote(&[n(0.26, Some(1))], |x| x.fields[0].into_iter().collect())[0].1 < AUTO - 0.2);
+        assert!(vote(&[n(0.26, Some(1))], |x| x.fields[0].into_iter().collect())[0].1 < 0.5);
         // Los vecinos sin carpeta no restan: dos archivados juntos bastan aunque haya otros sin archivar.
         let v = vote(&[n(0.8, Some(1)), n(0.7, Some(1)), n(0.9, None), n(0.9, None)], |x| x.fields[0].into_iter().collect());
-        assert!(v[0].1 >= AUTO);
+        assert!(v[0].1 >= 0.7);
         assert_eq!(norm("Póliza ÑANDÚ"), "poliza nandu");
     }
 }
