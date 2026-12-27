@@ -40,7 +40,13 @@ if [[ $magic == '%PDF-' ]]; then is_pdf=true; fi
 # OCRmyPDF rejects digitally signed PDFs up front even with --skip-text
 # (DigitalSignatureError); copying preserves the signature and avoids a rewrite.
 if [[ $is_pdf == true ]]; then
-  pages="$(pdfinfo "$src" 2>/dev/null | awk '/^Pages:/ {print $2; exit}')"
+  # Parse Pages in pure bash: awk is not guaranteed on the OCR wrapper's PATH.
+  pages=""
+  while IFS= read -r line; do
+    case $line in
+      Pages:*) pages=${line#Pages:}; pages=${pages//[[:space:]]/}; break ;;
+    esac
+  done < <(pdfinfo "$src" 2>/dev/null)
   if [[ $pages =~ ^[0-9]+$ ]] && (( pages > 0 )) &&
      pdftotext -layout -enc UTF-8 "$src" "$out_txt" 2>/dev/null; then
     # Extract all pages once (much faster than spawning pdftotext per page) and
