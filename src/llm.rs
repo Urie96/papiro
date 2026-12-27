@@ -90,8 +90,18 @@ pub fn enrich(doc_id: i64) -> Result<(), String> {
         text.push_str(&format!("\n\n[Text truncated: showing the first {MAX_CHARS} of {total} characters]"));
     }
     let names = |kind| store::list_labels(kind).map(|l| l.into_iter().map(|x| x.name).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+    let notes = d
+        .notes
+        .as_ref()
+        .map(|ns| ns.iter().map(|n| n.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n"))
+        .unwrap_or_default();
+    let notes = if notes.is_empty() {
+        String::new()
+    } else {
+        format!("\n\n<notes>\n{notes}\n</notes>")
+    };
     let user = format!(
-        "Existing correspondents: {}\nExisting document types: {}\nExisting tags: {}\n\nFile name: {}\n\n<document>\n{text}\n</document>",
+        "Existing correspondents: {}\nExisting document types: {}\nExisting tags: {}\n\nFile name: {}\n\n<document>\n{text}\n</document>{notes}",
         names("correspondent"), names("doctype"), names("tag"), d.original_name
     );
     let r = call(SYSTEM, &user)?;

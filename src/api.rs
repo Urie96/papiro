@@ -526,7 +526,7 @@ async fn document_page(u: AuthUser, Path((id, page)): Path<(i64, u32)>) -> Res<R
 
 /// Classify and summarize with AI
 ///
-/// Sends the text to the configured LLM (`PAPIRO_LLM_*`) and applies the suggested title, summary, correspondent, type,
+/// Sends the text and the document's notes to the configured LLM (`PAPIRO_LLM_*`) and applies the suggested title, summary, correspondent, type,
 /// tags and date. Responds `501` if no LLM is configured.
 #[utoipa::path(post, path = "/api/documents/{id}/ai", tag = "documents", params(("id" = i64, Path,)),
     responses((status = 200, body = Document), (status = 501, body = ErrorBody), (status = 502, body = ErrorBody)))]
