@@ -14,7 +14,7 @@
 #   PAPIRO_OCR_ROTATE=true    enable --rotate-pages
 set -euo pipefail
 
-if [ "$#" -lt 2 ]; then
+if [[ $# -lt 2 ]]; then
   echo "usage: ocr-ocrmypdf.sh <input> <output_prefix> [extra args...]" >&2
   exit 2
 fi
@@ -30,6 +30,44 @@ out_pdf="${out_prefix}.pdf"
 out_txt="${out_prefix}.txt"
 mkdir -p "$(dirname "$out_prefix")"
 
+# Read the magic bytes with bash's builtin read (no head fork).
+magic=""
+IFS= read -r -n 5 magic < "$src" || true
+is_pdf=false
+if [[ $magic == '%PDF-' ]]; then is_pdf=true; fi
+
+# PDFs with extractable text on every page need no OCR: keep the original file.
+# OCRmyPDF rejects digitally signed PDFs up front even with --skip-text
+# (DigitalSignatureError); copying preserves the signature and avoids a rewrite.
+if [[ $is_pdf == true ]]; then
+  pages="$(pdfinfo "$src" 2>/dev/null | awk '/^Pages:/ {print $2; exit}')"
+  if [[ $pages =~ ^[0-9]+$ ]] && (( pages > 0 )) &&
+     pdftotext -layout -enc UTF-8 "$src" "$out_txt" 2>/dev/null; then
+    # Extract all pages once (much faster than spawning pdftotext per page) and
+    # split on pdftotext's form-feed page separator.
+    mapfile -d $'\f' -t page_texts < "$out_txt"
+    # pdftotext ends each page with \f, leaving one extra empty element.
+    if [[ ${#page_texts[@]} -eq $((pages + 1)) ]]; then
+      if [[ -z ${page_texts[$pages]//[[:space:]]/} ]]; then unset 'page_texts[pages]'; fi
+    fi
+    all_text=true
+    if [[ ${#page_texts[@]} -ne $pages ]]; then
+      all_text=false
+    else
+      for page_text in "${page_texts[@]}"; do
+        if [[ -z ${page_text//[[:space:]]/} ]]; then
+          all_text=false
+          break
+        fi
+      done
+    fi
+    if [[ $all_text == true ]]; then
+      cp -- "$src" "$out_pdf"
+      exit 0
+    fi
+  fi
+fi
+
 # --output-type pdf: avoid OCRmyPDF's default PDF/A conversion via Ghostscript.
 # Ghostscript rewrites skipped pages and mangles some existing content streams
 # (e.g. Type 3 fonts with nested scaling), making text render huge and overlapping.
@@ -38,17 +76,17 @@ case "${PAPIRO_OCR_ROTATE:-true}" in
   0|false|FALSE|no|NO|off|OFF) ;;
   *) args+=(--rotate-pages) ;;
 esac
-if [ -n "${PAPIRO_OCR_THREADS:-}" ]; then
+if [[ -n ${PAPIRO_OCR_THREADS:-} ]]; then
   args+=(-j "$PAPIRO_OCR_THREADS")
 fi
 tmp=""
 cleanup() {
-  if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+  if [[ -n $tmp ]]; then rm -f "$tmp"; fi
   return 0
 }
 trap cleanup EXIT
 
-if [ "$(head -c 5 "$src")" != "%PDF-" ]; then
+if [[ $is_pdf == false ]]; then
   args+=(--image-dpi "${PAPIRO_OCR_DPI:-300}")
   # Normalize images before OCRmyPDF/img2pdf sees them:
   #   * alpha channel: OCRmyPDF rejects it, so flatten onto white.
