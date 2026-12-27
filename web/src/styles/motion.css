@@ -1,0 +1,113 @@
+/* ───────── movimiento: carpetas, navegación y gestos (solo transform y opacity) ───────── */
+.folders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; padding: 8px 8px 18px; }
+.fcard { position: relative; display: block; aspect-ratio: 1.08; text-align: left; perspective: 700px; user-select: none; -webkit-user-select: none; animation: rise .5s var(--ease) both; transition: transform .2s var(--spring); }
+.fcard:active { transform: scale(.965); transition-duration: .1s; }
+.fc-back { position: absolute; inset: 11% 0 0; border-radius: 4px 16px 16px 16px; background: var(--fold-back); box-shadow: var(--lift); }
+.fc-back::before { content: ""; position: absolute; left: 0; bottom: 100%; width: 44%; height: 11%; min-height: 10px; background: var(--fold-back); border-radius: 10px 14px 0 0; clip-path: polygon(0 0, 82% 0, 100% 100%, 0 100%); }
+.fc-papers { position: absolute; z-index: 1; left: 11%; right: 11%; top: 4%; bottom: 26%; }
+.fc-papers i { position: absolute; inset: 0; border-radius: 6px; overflow: hidden; z-index: calc(3 - var(--k));
+  background: linear-gradient(var(--paper-line) 0 0) 16% 20% / 48% 6% no-repeat, linear-gradient(var(--paper-line2) 0 0) 16% 36% / 68% 4% no-repeat, linear-gradient(var(--paper-line2) 0 0) 16% 46% / 60% 4% no-repeat, var(--paper);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 6px 14px rgb(0 0 0 / .1);
+  transform: translate(calc((var(--k) - (var(--n) - 1) / 2) * 10%), calc(var(--k) * 5%)) rotate(calc((var(--k) - (var(--n) - 1) / 2) * 5deg));
+  transition: transform .5s var(--spring); }
+.fc-papers img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; background: var(--paper); }
+.fc-front { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 56%; padding: 10px 12px 11px; border-radius: 13px 13px 16px 16px; display: flex; flex-direction: column; justify-content: flex-end; gap: 1px;
+  background: linear-gradient(180deg, var(--fold-1), var(--fold-2)); color: var(--fold-ink);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .4), 0 -8px 18px -10px rgb(0 0 0 / .35); transform-origin: 50% 100%; transition: transform .5s var(--spring); }
+.fc-front .name { font-weight: 720; font-size: 15.5px; letter-spacing: -.012em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-front small { font-size: 12px; font-weight: 560; color: var(--fold-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Al tocar: la solapa se abre hacia ti y los papeles se asoman. */
+.fcard:active .fc-front, .fcard.drop-on .fc-front { transform: rotateX(-18deg); }
+.fcard:active .fc-papers i, .fcard.drop-on .fc-papers i { transform: translate(calc((var(--k) - (var(--n) - 1) / 2) * 18%), calc(var(--k) * 3% - 14%)) rotate(calc((var(--k) - (var(--n) - 1) / 2) * 8deg)); }
+.fcard.drop-on .fc-front { box-shadow: 0 0 0 3px var(--accent); }
+@media (hover: hover) {
+  .fcard:hover .fc-front { transform: rotateX(-14deg); }
+  .fcard:hover .fc-papers i { transform: translate(calc((var(--k) - (var(--n) - 1) / 2) * 16%), calc(var(--k) * 3% - 11%)) rotate(calc((var(--k) - (var(--n) - 1) / 2) * 7deg)); }
+}
+.fcard.new { animation-delay: .06s; }
+.fcard.new .fc-back { background: none; box-shadow: none; border: 1.5px dashed var(--line2); }
+.fcard.new .fc-back::before { display: none; }
+.fcard.new .fc-front { height: auto; inset: 11% 0 0; background: none; box-shadow: none; align-items: center; justify-content: center; gap: 6px; color: var(--muted); }
+.fcard.new .fc-front svg.i { width: 24px; height: 24px; }
+.fcard.new .fc-front .name { font-size: 14px; font-weight: 600; }
+
+/* barra de navegación dentro de una carpeta: «‹ Superior» y el título que aparece al desplazarse */
+.navbar { position: sticky; top: -4px; z-index: 3; display: flex; align-items: center; gap: 4px; height: 46px; margin: -4px -8px 0; padding: 0 8px;
+  isolation: isolate; }
+.navbar::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--bg) 80%, transparent); -webkit-backdrop-filter: blur(16px) saturate(170%); backdrop-filter: blur(16px) saturate(170%); }
+.back-btn { display: flex; align-items: center; height: 38px; padding: 0 8px 0 0; border-radius: 10px; color: var(--accent-text); font-weight: 600; font-size: 16px; max-width: 42%; flex: none; }
+.back-btn svg.i { width: 24px; height: 24px; transform: scaleX(-1); stroke-width: 2.2; }
+.back-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.back-btn:active { opacity: .55; }
+.mini-title { flex: 1; min-width: 0; text-align: center; font-size: 16px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .25s var(--ease); }
+.main.scrolled .mini-title { opacity: 1; transform: none; }
+.navbar .btn { flex: none; }
+.navbar:has(.btn) .back-btn { max-width: 38%; }
+.list-head h1 { transition: opacity .2s; }
+.main.scrolled .navbar ~ .list-head h1 { opacity: 0; }
+
+/* filas: entran escalonadas; lo que llega en vivo brilla */
+.doc.enter { animation: rise .5s var(--ease) both; animation-delay: calc(var(--i) * 22ms); }
+.doc.fresh { animation: rise .5s var(--ease) both, fresh 2.6s ease-out .2s; }
+@keyframes fresh { 0%, 35% { background: var(--accent-bg); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); } }
+@media (hover: none) { .doc { transition: transform .18s var(--spring); } .doc:active { transform: scale(.982); background: var(--hover); transition-duration: .08s; } }
+img.thumb { animation: fade .35s ease both; }
+.pages img { opacity: 0; transition: opacity .35s ease; } .pages img.loaded { opacity: 1; }
+
+/* tirar para actualizar */
+.ptr { position: absolute; left: 50%; top: -8px; z-index: 4; width: 38px; height: 38px; margin-left: -19px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); color: var(--muted);
+  box-shadow: var(--shadow); opacity: 0; pointer-events: none; will-change: transform; }
+.ptr.armed { color: var(--accent); } .ptr.spin svg { animation: spin .7s linear infinite reverse; }
+
+/* gestos: mientras el dedo arrastra no hay transición; al soltar, se asienta */
+.dragging { transition: none !important; animation: none !important; will-change: transform; }
+.settle { transition: transform .28s var(--ease), opacity .28s ease !important; }
+.list.pop-in { animation: pop-in .42s var(--ease); }
+@keyframes pop-in { from { transform: translateX(-24%); opacity: .5; } }
+
+/* documento en el móvil: se desliza sobre la lista, que retrocede y se oscurece debajo */
+.main { position: relative; transition: transform .44s var(--ease); }
+.main::after { content: ""; position: absolute; inset: 0; z-index: 30; background: rgb(17 17 27 / .22); opacity: 0; pointer-events: none; transition: opacity .44s var(--ease); }
+.detail { position: fixed; inset: 0; z-index: 44; box-shadow: -12px 0 40px rgb(0 0 0 / .2); animation: doc-in .46s var(--ease) both; }
+.detail.leaving { animation: doc-out .3s cubic-bezier(.4, 0, .9, .6) forwards; }
+.detail.gone { visibility: hidden; }
+.shell.has-doc .main { transform: translateX(-24%); }
+.shell.has-doc .main::after { opacity: 1; }
+.shell.closing .main { transform: none; transition-duration: .3s; } .shell.closing .main::after { opacity: 0; transition-duration: .3s; }
+@keyframes doc-in { from { transform: translateX(100%); } }
+@keyframes doc-out { to { transform: translateX(100%); } }
+
+/* barra inferior: vidrio, la pestaña activa con su píldora */
+.tabbar { background: color-mix(in srgb, var(--panel) 84%, transparent); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
+/* Los nombres de transición solo existen mientras dura una: un elemento con nombre (igual que uno con
+   transform, filter o backdrop-filter) se vuelve el contenedor de sus hijos position: fixed, y los menús
+   que viven dentro quedarían atrapados en él. */
+html[data-motion] .list { view-transition-name: page; } html[data-motion] .tabbar { view-transition-name: tabbar; }
+.tab { isolation: isolate; }
+.tab::before { content: ""; position: absolute; top: 7px; left: 50%; width: 54px; height: 30px; margin-left: -27px; border-radius: 15px; background: var(--accent-bg); z-index: -1; opacity: 0; transform: scaleX(.5); transition: opacity .2s, transform .35s var(--spring); }
+.tab.on::before { opacity: 1; transform: none; }
+.tab.on svg.i { animation: tab-pop .45s var(--spring); }
+@keyframes tab-pop { 40% { transform: translateY(-2px) scale(1.16); } }
+.fab { transition: transform .25s var(--spring), box-shadow .2s; }
+.toast { animation: toast .45s var(--spring) both !important; }
+@keyframes toast { from { opacity: 0; transform: translateY(18px) scale(.95); } }
+.sheet, .jobs { animation-timing-function: var(--ease) !important; animation-duration: .38s !important; }
+.search input { transition: border-color .2s, box-shadow .25s; }
+
+/* transiciones entre carpetas y vistas (View Transitions del navegador) */
+::view-transition-group(*) { animation-duration: .44s; animation-timing-function: var(--ease); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .2s; }
+::view-transition-group(page) { overflow: clip; }
+html[data-motion=push]::view-transition-old(page) { animation: .44s var(--ease) both vt-back; }
+html[data-motion=push]::view-transition-new(page) { animation: .44s var(--ease) both vt-from-right; box-shadow: -14px 0 34px rgb(0 0 0 / .14); }
+html[data-motion=pop]::view-transition-old(page) { animation: .38s var(--ease) both vt-to-right; z-index: 2; box-shadow: -14px 0 34px rgb(0 0 0 / .14); }
+html[data-motion=pop]::view-transition-new(page) { animation: .38s var(--ease) both vt-from-back; }
+html[data-motion=fade]::view-transition-old(page) { animation: .14s ease both fade-out; }
+html[data-motion=fade]::view-transition-new(page) { animation: .3s var(--ease) both vt-rise; }
+::view-transition-group(hero) { z-index: 5; }
+@keyframes vt-from-right { from { transform: translateX(100%); } }
+@keyframes vt-back { to { transform: translateX(-24%); opacity: .5; } }
+@keyframes vt-to-right { to { transform: translateX(100%); } }
+@keyframes vt-from-back { from { transform: translateX(-24%); opacity: .5; } }
+@keyframes vt-rise { from { opacity: 0; transform: translateY(10px) scale(.99); } }
+@keyframes fade-out { to { opacity: 0; } }
