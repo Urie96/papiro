@@ -172,7 +172,8 @@ async fn hashing<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> R
 
 /// Search and list documents
 ///
-/// Full-text search (SQLite FTS5, ranked by BM25 relevance) combined with filters.
+/// Search over title, OCR content, and the names of tags, correspondents, document types and folders
+/// (full-text hits are ranked by BM25 relevance, label-name hits follow), combined with filters.
 /// Without `q` it returns the list sorted by date. Only includes what the user can see.
 #[utoipa::path(get, path = "/api/documents", tag = "documents", params(SearchParams),
     responses((status = 200, body = DocList), (status = 401, body = ErrorBody)))]

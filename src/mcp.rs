@@ -28,7 +28,7 @@ fn tools(u: &AuthUser) -> Value {
     let write = |title: &str, idem: bool| json!({"title": title, "readOnlyHint": false, "destructiveHint": false, "idempotentHint": idem, "openWorldHint": false});
     let mut list = vec![
         json!({"name": "search_documents", "annotations": read("Search documents"),
-         "description": "Full-text search over the document archive, with optional filters. Returns matching documents with a text snippet. Call list_metadata first to learn the exact tag/correspondent/type names.",
+         "description": "Search the document archive by title, OCR text, and the names of tags, correspondents, document types and folders, with optional filters. Returns matching documents with a text snippet when the match is in the text. Call list_metadata first to learn the exact tag/correspondent/type names.",
          "inputSchema": {"type": "object", "properties": {
             "query": s("Words to search in title and content. Use \"quotes\" for an exact phrase. Omit to list by date."),
             "tags": names("Tag names; documents must have all of them"),

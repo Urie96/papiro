@@ -535,7 +535,7 @@ pub fn get_doc(id: i64) -> Result<Document> {
 #[derive(Deserialize, IntoParams, Default, Debug)]
 #[into_params(parameter_in = Query)]
 pub struct SearchParams {
-    /// Text to search for (full-text). Supports "quoted phrases"; the last word matches as a prefix.
+    /// Text to search for: title, OCR content, and the names of tags, correspondents, document types and folders. Supports "quoted phrases"; in the full text the last word matches as a prefix.
     pub q: Option<String>,
     /// Comma-separated tag IDs; the document must have all of them
     pub tags: Option<String>,
@@ -595,14 +595,45 @@ pub fn fts_query(q: &str) -> Option<String> {
     (n > 0).then(|| parts.join(" "))
 }
 
+/// Términos para buscar en nombres de etiquetas, carpetas, etc. (mismo troceado que FTS).
+fn label_terms(q: &str) -> Vec<String> {
+    let (mut terms, mut cur, mut in_q) = (Vec::new(), String::new(), false);
+    let mut push = |cur: &mut String| {
+        let t = cur.trim().trim_matches('*').trim().to_string();
+        if t.chars().any(char::is_alphanumeric) {
+            terms.push(t);
+        }
+        cur.clear();
+    };
+    for ch in q.chars() {
+        if ch == '"' || (ch.is_whitespace() && !in_q) {
+            push(&mut cur);
+            in_q ^= ch == '"';
+        } else {
+            cur.push(ch);
+        }
+    }
+    push(&mut cur);
+    terms
+}
+
+fn like_pattern(term: &str) -> String {
+    let mut p = String::from("%");
+    for ch in term.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            p.push('\\');
+        }
+        p.push(ch);
+    }
+    p.push('%');
+    p
+}
+
 pub fn search(p: &SearchParams, u: &AuthUser) -> Result<DocList> {
     let fts = p.q.as_deref().and_then(fts_query);
+    let terms = p.q.as_deref().map(label_terms).unwrap_or_default();
     let mut wh: Vec<String> = vec![format!("d.deleted_at IS {} NULL", if p.trash == Some(true) { "NOT" } else { "" }), visible(u)];
-    let mut args: Vec<Sql> = vec![];
-    if let Some(m) = &fts {
-        wh.push("docs_fts MATCH ?".into());
-        args.push(m.clone().into());
-    }
+    let mut filter_args: Vec<Sql> = vec![];
     let tags: Vec<i64> = p.tags.as_deref().unwrap_or("").split(',').filter_map(|t| t.trim().parse().ok()).collect();
     if !tags.is_empty() {
         let marks = vec!["?"; tags.len()].join(",");
@@ -610,56 +641,114 @@ pub fn search(p: &SearchParams, u: &AuthUser) -> Result<DocList> {
             "d.id IN (SELECT doc_id FROM document_tags WHERE tag_id IN ({marks}) GROUP BY doc_id HAVING count(*)={})",
             tags.len()
         ));
-        args.extend(tags.iter().map(|t| Sql::from(*t)));
+        filter_args.extend(tags.iter().map(|t| Sql::from(*t)));
     }
     for (col, v) in [("d.correspondent_id", p.correspondent), ("d.doctype_id", p.doctype)] {
         if let Some(v) = v {
             wh.push(format!("{col}=?"));
-            args.push(v.into());
+            filter_args.push(v.into());
         }
     }
     match p.folder {
         Some(0) => wh.push("d.folder_id IS NULL".into()),
         Some(f) if p.direct == Some(true) => {
             wh.push("d.folder_id=?".into());
-            args.push(f.into());
+            filter_args.push(f.into());
         }
         Some(f) => {
             wh.push(format!("d.folder_id IN ({SUBTREE})"));
-            args.push(f.into());
+            filter_args.push(f.into());
         }
         None => {}
     }
     for (op, v) in [(">=", &p.from), ("<=", &p.to)] {
         if let Some(v) = v.as_deref().filter(|v| !v.is_empty()) {
             wh.push(format!("d.created {op} ?"));
-            args.push(v.to_string().into());
+            filter_args.push(v.to_string().into());
         }
     }
     if p.inbox == Some(true) {
         wh.push("d.id IN (SELECT doc_id FROM document_tags t JOIN labels l ON l.id=t.tag_id WHERE l.is_inbox)".into());
     }
-    let from = if fts.is_some() { "docs_fts JOIN documents d ON d.id=docs_fts.rowid" } else { "documents d" };
-    let (snip, rank) = if fts.is_some() {
-        ("snippet(docs_fts, 1, char(1), char(2), '…', 24)", "bm25(docs_fts, 8.0, 1.0)")
-    } else {
-        ("NULL", "0")
-    };
+
+    // q busca en el texto completo (título + OCR) y también en los nombres de etiquetas,
+    // corresponsales, tipos y carpetas. Las coincidencias de nombre no participan en bm25:
+    // van después de las de texto completo cuando el orden es por relevancia.
+    let mut ctes: Vec<String> = vec![];
+    let mut from = "documents d".to_string();
+    let mut snip = "NULL".to_string();
+    let mut q_parts: Vec<String> = vec![];
+    let mut label_args: Vec<Sql> = vec![];
+    if fts.is_some() {
+        ctes.push(
+            "qfts AS (SELECT rowid AS id, bm25(docs_fts, 8.0, 1.0) AS rank, \
+             snippet(docs_fts, 1, char(1), char(2), '…', 24) AS snippet \
+             FROM docs_fts WHERE docs_fts MATCH ?)"
+                .into(),
+        );
+        from = "documents d LEFT JOIN qfts ON qfts.id = d.id".into();
+        snip = "qfts.snippet".into();
+        q_parts.push("qfts.id IS NOT NULL".into());
+    }
+    if !terms.is_empty() {
+        ctes.push(
+            "folder_paths(id, path) AS (SELECT id, name FROM folders WHERE parent_id IS NULL \
+             UNION ALL SELECT f.id, folder_paths.path || '/' || f.name FROM folders f \
+             JOIN folder_paths ON f.parent_id = folder_paths.id)"
+                .into(),
+        );
+        let like_conds = |col: &str, args: &mut Vec<Sql>| -> String {
+            terms
+                .iter()
+                .map(|t| {
+                    args.push(like_pattern(t).into());
+                    format!("{col} LIKE ? ESCAPE '\\'")
+                })
+                .collect::<Vec<_>>()
+                .join(" AND ")
+        };
+        let tag_cond = like_conds("l.name", &mut label_args);
+        q_parts.push(format!(
+            "EXISTS (SELECT 1 FROM document_tags dt JOIN labels l ON l.id=dt.tag_id \
+             WHERE dt.doc_id=d.id AND l.kind='tag' AND {tag_cond})"
+        ));
+        let corr_cond = like_conds("l.name", &mut label_args);
+        q_parts.push(format!(
+            "EXISTS (SELECT 1 FROM labels l WHERE l.id=d.correspondent_id AND l.kind='correspondent' AND {corr_cond})"
+        ));
+        let type_cond = like_conds("l.name", &mut label_args);
+        q_parts.push(format!(
+            "EXISTS (SELECT 1 FROM labels l WHERE l.id=d.doctype_id AND l.kind='doctype' AND {type_cond})"
+        ));
+        let folder_cond = like_conds("fp.path", &mut label_args);
+        q_parts.push(format!("EXISTS (SELECT 1 FROM folder_paths fp WHERE fp.id=d.folder_id AND {folder_cond})"));
+    }
+    if !q_parts.is_empty() {
+        wh.push(format!("({})", q_parts.join(" OR ")));
+    }
+    let mut args: Vec<Sql> = vec![];
+    if let Some(m) = &fts {
+        args.push(m.clone().into());
+    }
+    args.extend(filter_args);
+    args.extend(label_args);
+
     let dir = if p.order.as_deref() == Some("asc") { "ASC" } else { "DESC" };
     let order = match p.sort.as_deref().unwrap_or(if fts.is_some() { "relevance" } else { "created" }) {
-        "relevance" if fts.is_some() => format!("{rank} ASC, d.created DESC"),
+        "relevance" if fts.is_some() => "(qfts.id IS NULL) ASC, qfts.rank ASC, d.created DESC, d.id DESC".into(),
         "added" => format!("d.added {dir}, d.id {dir}"),
         "modified" => format!("d.modified {dir}"),
         "title" => format!("d.title COLLATE NOCASE {dir}"),
         _ => format!("d.created {dir}, d.id {dir}"),
     };
     let wh = wh.join(" AND ");
+    let with = if ctes.is_empty() { String::new() } else { format!("WITH RECURSIVE {} ", ctes.join(", ")) };
     Ok(db::with(|c| {
-        let total = c.query_row(&format!("SELECT count(*) FROM {from} WHERE {wh}"), params_from_iter(&args), |r| r.get(0))?;
+        let total = c.query_row(&format!("{with}SELECT count(*) FROM {from} WHERE {wh}"), params_from_iter(&args), |r| r.get(0))?;
         args.push(p.limit.unwrap_or(50).clamp(1, 200).into());
         args.push(p.offset.unwrap_or(0).max(0).into());
         let items = c
-            .prepare_cached(&format!("SELECT {DOC_COLS}, {snip} AS snippet FROM {from} WHERE {wh} ORDER BY {order} LIMIT ? OFFSET ?"))?
+            .prepare_cached(&format!("{with}SELECT {DOC_COLS}, {snip} AS snippet FROM {from} WHERE {wh} ORDER BY {order} LIMIT ? OFFSET ?"))?
             .query_map(params_from_iter(&args), |r| {
                 let mut d = doc_row(r)?;
                 d.snippet = r.get("snippet")?;
@@ -1200,6 +1289,57 @@ mod tests {
         assert_eq!(fts_query(r#"a" OR NOT ( * "#).unwrap(), r#""a" "OR NOT ( *""#);
         assert_eq!(fts_query(" - \"\" * "), None);
         assert!(valid_date("2024-03-12") && !valid_date("12/03/2024"));
+    }
+
+    #[test]
+    fn label_terms_and_like_patterns() {
+        assert_eq!(label_terms(r#"体检报告"#), vec!["体检报告"]);
+        assert_eq!(label_terms(r#""estado de cuenta" bbva"#), vec!["estado de cuenta", "bbva"]);
+        assert_eq!(label_terms(r#"体检* OR -"#), vec!["体检", "OR"]);
+        assert_eq!(like_pattern("100%_a\\b"), r#"%100\%\_a\\b%"#);
+    }
+
+    #[test]
+    fn search_q_matches_label_names_and_ranks_fts_first() {
+        let dir = std::env::temp_dir().join(format!("papiro-search-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        db::init(dir.join("test.db")).unwrap();
+        let u = AuthUser::new(1, "tester".into(), "admin".into());
+        let tag = create_label("tag", &LabelInput { name: Some("体检报告".into()), ..Default::default() }).unwrap();
+        let corr = create_label("correspondent", &LabelInput { name: Some("体检报告中心".into()), ..Default::default() }).unwrap();
+        let doctype = create_label("doctype", &LabelInput { name: Some("体检报告".into()), ..Default::default() }).unwrap();
+        let folder_id = create_folder(&FolderInput { name: Some("体检报告".into()), parent_id: Some(None) }).unwrap();
+        let res_id = create_folder(&FolderInput { name: Some("2026".into()), parent_id: Some(Some(folder_id)) }).unwrap();
+        let insert = |id: i64, title: &str, content: &str, corr: Option<i64>, dt: Option<i64>, f: Option<i64>| {
+            db::write(|c| {
+                c.execute(
+                    "INSERT INTO documents(id,title,content,created,correspondent_id,doctype_id,folder_id,original_name,mime,ext,size,sha256)
+                     VALUES(?1,?2,?3,'2026-01-01',?4,?5,?6,'x.pdf','application/pdf','pdf',1,?7)",
+                    params![id, title, content, corr, dt, f, format!("sha-{id}")],
+                )
+            })
+            .unwrap()
+        };
+        insert(1, "Recibo luz", "pago mensual", None, None, None);
+        insert(2, "Mi 体检报告 anual", "contenido clinico 体检报告", None, None, None);
+        insert(3, "Otro documento", "texto cualquiera", Some(corr.id), None, None);
+        insert(4, "Otro mas", "texto cualquiera", None, Some(doctype.id), None);
+        insert(5, "Carpeta", "texto cualquiera", None, None, Some(res_id));
+        db::write(|c| c.execute("INSERT INTO document_tags(doc_id,tag_id) VALUES(1,?)", params![tag.id])).unwrap();
+
+        let q = |text: &str| SearchParams { q: Some(text.into()), limit: Some(20), ..Default::default() };
+        let hits = search(&q("体检报告"), &u).unwrap();
+        let ids: Vec<i64> = hits.items.iter().map(|d| d.id).collect();
+        assert_eq!(hits.total, 5, "tag/correspondent/type/folder matches must be recalled");
+        assert_eq!(ids[0], 2, "full-text hit ranks before label-only hits");
+        assert!(hits.items[0].snippet.as_ref().is_some_and(|s| s.contains("体检报告")));
+        assert!(hits.items.iter().find(|d| d.id == 1).unwrap().snippet.is_none());
+        assert!(ids.contains(&1) && ids.contains(&3) && ids.contains(&4) && ids.contains(&5));
+
+        // Filters still narrow the combined search.
+        let filtered = search(&SearchParams { q: Some("体检报告".into()), tags: Some(tag.id.to_string()), ..Default::default() }, &u).unwrap();
+        assert_eq!(filtered.items.iter().map(|d| d.id).collect::<Vec<_>>(), vec![1]);
     }
 
     #[test]
